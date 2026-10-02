@@ -1,0 +1,256 @@
+//! Command-line interface definition.
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+use crate::commands;
+use crate::error::Result;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "nmc",
+    version,
+    about = "Manage NexusMods mods and collections like a package manager",
+    propagate_version = true
+)]
+pub struct Cli {
+    /// Path to the project directory (defaults to the current directory)
+    #[arg(
+        short = 'C',
+        long = "project",
+        global = true,
+        default_value = ".",
+        value_name = "PATH"
+    )]
+    pub project: PathBuf,
+
+    /// Print more details about what nmc is doing
+    #[arg(short = 'v', long, global = true)]
+    pub verbose: bool,
+
+    /// Do not show download progress bars
+    #[arg(short = 'p', long, global = true)]
+    pub no_progress: bool,
+
+    /// Do not render clickable hyperlinks in the output
+    #[arg(short = 'L', long, global = true)]
+    pub no_links: bool,
+
+    /// Do not page long output
+    #[arg(short = 'P', long, global = true)]
+    pub no_pager: bool,
+
+    /// Ignore cached mod metadata and re-fetch it from the API
+    #[arg(short = 'r', long, global = true)]
+    pub refresh: bool,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Initialize a new nmc project in the current directory
+    Init(InitArgs),
+    /// Add a mod or a public collection (mandatory mods only by default)
+    Add(AddArgs),
+    /// Remove a mod or a collection
+    Remove(RemoveArgs),
+    /// Remove every mod and collection from the project (downloaded files are kept)
+    Reset,
+    /// Remove cached downloads that no longer match the project
+    Clean(CleanArgs),
+    /// Show the current list of mods
+    Show(ShowArgs),
+    /// List the files contained in a mod's archives
+    Files(FilesArgs),
+    /// Change the load order of a mod
+    Order(OrderArgs),
+    /// Check for and apply updates to mods and collections
+    Update(UpdateArgs),
+    /// Download all files required by the project
+    Download(DownloadArgs),
+    /// Resolve the project and write a lock file
+    Lock(LockArgs),
+    /// Extract downloaded archives into the target directory
+    Extract(ExtractArgs),
+    /// Manage nmc configuration (API key, ...)
+    Config(ConfigArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct InitArgs {
+    /// Directory to initialize (defaults to the project path)
+    #[arg(value_name = "PATH")]
+    pub path: Option<PathBuf>,
+    /// NexusMods game domain (e.g. baldursgate3)
+    #[arg(short = 'g', long)]
+    pub game: Option<String>,
+    /// Project name (defaults to the directory name)
+    #[arg(short = 'n', long)]
+    pub name: Option<String>,
+    /// Directory to extract mods into (defaults to ./mods)
+    #[arg(short = 't', long)]
+    pub target: Option<String>,
+    /// Overwrite an existing nmc.toml
+    #[arg(short = 'f', long)]
+    pub force: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct AddArgs {
+    /// URL or id of a mod, or slug/URL of a collection
+    pub target: String,
+    /// Pin a specific file id (mods only); repeatable
+    #[arg(short = 'f', long)]
+    pub file: Vec<u64>,
+    /// Pin specific file ids, comma-separated (mods only)
+    #[arg(short = 'F', long, value_delimiter = ',', value_name = "IDS")]
+    pub file_ids: Vec<u64>,
+    /// Also add the optional mods of a collection
+    #[arg(short = 'o', long)]
+    pub optional: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct RemoveArgs {
+    /// Mod id (numeric) or collection slug
+    pub target: String,
+}
+
+#[derive(Args, Debug)]
+pub struct CleanArgs {
+    /// List what would be removed without deleting anything
+    #[arg(short = 'n', long)]
+    pub dry_run: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// Show the optional files of each mod
+    #[arg(short = 'o', long)]
+    pub optional: bool,
+    /// Show all files of each mod
+    #[arg(short = 'f', long)]
+    pub files: bool,
+    /// Output the manifest as JSON
+    #[arg(short = 'j', long)]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct FilesArgs {
+    /// Mod id (required unless --all is given)
+    pub mod_id: Option<u64>,
+    /// List the files of every mod, naturally sorted, with the mod id next to each file
+    #[arg(short = 'a', long)]
+    pub all: bool,
+    /// Show only the folder hierarchy, not the individual files
+    #[arg(short = 'd', long)]
+    pub folders: bool,
+    /// File id to configure (required when the mod has several files)
+    #[arg(short = 'f', long)]
+    pub file: Option<u64>,
+    /// Drop this many leading path components when extracting
+    #[arg(short = 's', long, value_name = "N")]
+    pub strip_levels: Option<u32>,
+    /// Prepend this folder to every extracted path
+    #[arg(short = 'l', long, value_name = "FOLDER")]
+    pub add_level: Option<String>,
+    /// Skip paths matching this glob when extracting (repeatable, cumulative)
+    #[arg(short = 'i', long, value_name = "GLOB")]
+    pub ignore: Vec<String>,
+    /// Remove the extraction options for the file
+    #[arg(short = 'c', long)]
+    pub clear: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct OrderArgs {
+    /// The mod to move
+    pub mod_id: u64,
+    /// Where to move it relative to the other mod
+    #[arg(value_enum)]
+    pub position: Position,
+    /// The reference mod
+    pub other_mod_id: u64,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum Position {
+    Before,
+    After,
+}
+
+#[derive(Args, Debug)]
+pub struct UpdateArgs {
+    /// Only report available updates; do not rewrite the lock file
+    #[arg(short = 'c', long)]
+    pub check: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct DownloadArgs {
+    /// Re-download files even if they are already cached
+    #[arg(short = 'f', long)]
+    pub force: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct LockArgs {
+    /// Do not download missing archives (conflict information will be incomplete)
+    #[arg(short = 'n', long)]
+    pub no_download: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ExtractArgs {
+    /// Target directory (overrides the project target)
+    #[arg(short = 't', long)]
+    pub target: Option<String>,
+    /// Remove the target directory before extracting
+    #[arg(short = 'c', long)]
+    pub clean: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ConfigCommand {
+    /// Store a NexusMods API key in the global config
+    SetKey {
+        /// Your personal API key
+        key: String,
+        /// Save the key without validating it against the NexusMods API
+        #[arg(short = 'n', long)]
+        no_check: bool,
+    },
+    /// Store the www.nexusmods.com session cookie used for non-premium downloads
+    SetCookie {
+        /// The whole cookie string (e.g. `nexusmods_session=…; cf_clearance=…`)
+        cookie: String,
+        /// Save the cookie without verifying it against www.nexusmods.com
+        #[arg(short = 'n', long)]
+        no_check: bool,
+    },
+    /// Show the configured API key (masked)
+    Show,
+    /// Validate the configured API key against the NexusMods API
+    Check,
+    /// Print the path of the global config file
+    Path,
+}
+
+pub fn run() -> Result<()> {
+    let cli = Cli::parse();
+    crate::verbose::set(cli.verbose);
+    crate::progress::set_enabled(!cli.no_progress);
+    crate::util::set_links_enabled(!cli.no_links);
+    crate::util::set_pager_enabled(!cli.no_pager);
+    commands::set_refresh(cli.refresh);
+    commands::run(cli)
+}

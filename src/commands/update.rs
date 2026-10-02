@@ -1,0 +1,80 @@
+//! `nmc update` — refresh collections and mods to their latest versions.
+
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+use crate::cli::UpdateArgs;
+use crate::commands::{add, lock, nexus_client_refreshed};
+use crate::progress::Collecting;
+use crate::project::Project;
+
+pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
+    let mut project = Project::load_at(project_path)?;
+    // `update`'s job is to find new versions, so it must not trust the cache.
+    let client = nexus_client_refreshed()?;
+
+    // 1. Move collections to their latest revision.
+    let collections = project.manifest.collections.clone();
+    let progress = Collecting::new("Checking collections", collections.len() as u64);
+    for collection in &collections {
+        progress.tick(&collection.slug);
+        let manifest = client
+            .collection(&collection.slug)
+            .with_context(|| format!("could not load collection `{}`", collection.slug))?;
+        if manifest.revision != collection.revision {
+            println!(
+                "Collection `{}`: revision {} -> {}",
+                collection.slug, collection.revision, manifest.revision
+            );
+            let outcome = add::sync_collection(&mut project, &manifest, false)?;
+            add::print_removed(&outcome.removed);
+        }
+    }
+    progress.finish();
+    if !collections.is_empty() {
+        project.save_manifest()?;
+    }
+
+    // 2. Resolve every mod once (showing progress) and report file changes.
+    let resolved = lock::resolve_all(&project, &client)?;
+    for resolved_mod in &resolved {
+        let new_ids: Vec<u64> = resolved_mod.files.iter().map(|file| file.file_id).collect();
+        let old_ids: Vec<u64> = project
+            .lock
+            .as_ref()
+            .and_then(|lock| lock.find_mod(resolved_mod.id))
+            .map(|locked| locked.files.iter().map(|file| file.file_id).collect())
+            .unwrap_or_default();
+        if !old_ids.is_empty() && old_ids != new_ids {
+            println!(
+                "Mod {} ({}): files {} -> {}",
+                resolved_mod.id,
+                resolved_mod.name,
+                join_ids(&old_ids),
+                join_ids(&new_ids)
+            );
+        }
+    }
+
+    if args.check {
+        return Ok(());
+    }
+
+    // 3. Rebuild the lock against the (possibly updated) manifest.
+    let new_lock = lock::build_lock(&project, &client, &resolved, true)?;
+    project.save_lock(&new_lock)?;
+    println!(
+        "Lock file updated ({} mods, {} conflicts)",
+        new_lock.mods.len(),
+        new_lock.conflicts.len()
+    );
+    Ok(())
+}
+
+fn join_ids(ids: &[u64]) -> String {
+    ids.iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}

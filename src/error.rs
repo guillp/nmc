@@ -1,0 +1,48 @@
+//! Structured error types for nmc.
+//!
+//! Commands generally return [`anyhow::Result`]; this enum captures the handful
+//! of failures that callers want to distinguish. Errors carry enough context
+//! (the HTTP method, URL and status) to be actionable on their own.
+
+/// Convenience alias used throughout the crate.
+pub type Result<T> = anyhow::Result<T>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(
+        "no nmc project found (looked for {manifest} in {start} and its parents); run `nmc init` to create one"
+    )]
+    ProjectNotFound { manifest: String, start: String },
+
+    #[error("{method} {url} failed with HTTP {status}: {message}")]
+    Api {
+        method: &'static str,
+        url: String,
+        status: u16,
+        message: String,
+    },
+
+    #[error("the NexusMods GraphQL API rejected the `{operation}` query: {message}")]
+    GraphQl { operation: String, message: String },
+
+    #[error("not found: {0}")]
+    NotFound(String),
+
+    #[error(
+        "this operation requires a NexusMods Premium membership: the API only returns download links to premium users"
+    )]
+    PremiumRequired,
+
+    #[error(
+        "cannot download: NexusMods only hands out direct download links to premium members. Provide a premium API key with `nmc config set-key <KEY>`, or a session cookie via the {env} environment variable or `nmc config set-cookie <COOKIE>` to download with a free account"
+    )]
+    MissingCookies { env: &'static str },
+
+    #[error(
+        "cannot download: the configured API key does not belong to a premium member, and no session cookie is set. Provide a session cookie via the {env} environment variable or `nmc config set-cookie <COOKIE>` to download with a free account"
+    )]
+    NotPremium { env: &'static str },
+
+    #[error("unsupported archive format: {0}")]
+    UnsupportedArchive(String),
+}

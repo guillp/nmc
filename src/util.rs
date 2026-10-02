@@ -1,0 +1,391 @@
+//! Small shared helpers: hashing, prompting, formatting, atomic writes.
+
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+
+/// Compute the SHA-256 checksum of a file.
+pub fn hash_file(path: &Path) -> Result<String> {
+    let mut sha = Sha256::new();
+    let mut file = std::fs::File::open(path)
+        .with_context(|| format!("failed to open {} for hashing", path.display()))?;
+    let mut buf = [0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    Ok(hex::encode(sha.finalize()))
+}
+
+/// Run `f` over `items` on a pool of worker threads, returning the results in
+/// input order. Falls back to a sequential run when there is nothing to gain.
+pub fn parallel_map<T, R, F>(items: &[T], f: F) -> Result<Vec<R>>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> Result<R> + Sync,
+{
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(items.len());
+    if workers <= 1 {
+        return items.iter().map(f).collect();
+    }
+
+    let chunk_size = items.len().div_ceil(workers);
+    let chunks: Vec<Result<Vec<R>>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .chunks(chunk_size)
+            .map(|chunk| {
+                let f = &f;
+                scope.spawn(move || chunk.iter().map(f).collect::<Result<Vec<R>>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("a worker thread panicked")))
+            })
+            .collect()
+    });
+
+    let mut results = Vec::with_capacity(items.len());
+    for chunk in chunks {
+        results.extend(chunk?);
+    }
+    Ok(results)
+}
+
+/// Seconds since the Unix epoch (0 if the clock is before the epoch).
+pub fn now_epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Render a byte count in a human-friendly unit.
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
+}
+
+/// Compare two strings in a human-friendly "natural" order: runs of digits are
+/// compared by value, so `file2` sorts before `file10`. Comparison is
+/// case-insensitive, with a case-sensitive tie-break so the order stays total.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    loop {
+        match (ai.peek().copied(), bi.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(ca), Some(cb)) => {
+                if ca.is_ascii_digit() && cb.is_ascii_digit() {
+                    let na = take_digits(&mut ai);
+                    let nb = take_digits(&mut bi);
+                    match compare_numeric(&na, &nb) {
+                        Ordering::Equal => continue,
+                        other => return other,
+                    }
+                } else {
+                    ai.next();
+                    bi.next();
+                    match ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase()) {
+                        Ordering::Equal => continue,
+                        other => return other,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Consume and return the leading run of ASCII digits.
+fn take_digits(iter: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
+    let mut digits = String::new();
+    while let Some(&c) = iter.peek() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            iter.next();
+        } else {
+            break;
+        }
+    }
+    digits
+}
+
+/// Compare two digit strings by numeric value, then by original length so a
+/// shorter spelling (`1`) sorts before a zero-padded one (`01`).
+fn compare_numeric(a: &str, b: &str) -> std::cmp::Ordering {
+    let ta = a.trim_start_matches('0');
+    let tb = b.trim_start_matches('0');
+    ta.len()
+        .cmp(&tb.len())
+        .then_with(|| ta.cmp(tb))
+        .then_with(|| a.len().cmp(&b.len()))
+}
+
+/// Ask the user a question on stdout and read a single line from stdin.
+pub fn prompt(question: &str) -> Result<String> {
+    print!("{question}");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_string())
+}
+
+/// Write `contents` to `path` atomically (write to a sibling temp file, then rename).
+pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("nmc-tmp");
+    std::fs::write(&tmp, contents).with_context(|| format!("failed to write {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
+    Ok(())
+}
+
+/// Resolve `path` against `base` unless it is already absolute.
+///
+/// A leading `~` (alone or followed by `/`) is expanded to the user's home
+/// directory first, so `~/Games/Mods` works as expected.
+pub fn resolve_path(base: &Path, path: &str) -> std::path::PathBuf {
+    if let Some(expanded) = expand_home(path) {
+        return expanded;
+    }
+    let p = Path::new(path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base.join(p)
+    }
+}
+
+/// Expand a leading `~`/`~/` to the home directory. Returns `None` for any
+/// other path (including `~user`), which is then resolved normally.
+fn expand_home(path: &str) -> Option<std::path::PathBuf> {
+    if path == "~" {
+        return dirs::home_dir();
+    }
+    let rest = path
+        .strip_prefix("~/")
+        .or_else(|| path.strip_prefix("~\\"))?;
+    Some(dirs::home_dir()?.join(rest))
+}
+
+/// Mask an API key for display, keeping only a short prefix/suffix.
+pub fn mask_secret(secret: &str) -> String {
+    let chars: Vec<char> = secret.chars().collect();
+    if chars.len() <= 8 {
+        return "*".repeat(chars.len());
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 4..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+static LINKS: AtomicBool = AtomicBool::new(true);
+
+/// Enable or disable OSC 8 hyperlinks globally (``--no-links``).
+pub fn set_links_enabled(enabled: bool) {
+    LINKS.store(enabled, Ordering::Relaxed);
+}
+
+/// Whether hyperlinks should be emitted: not disabled by the user, stdout is a
+/// terminal, and `TERM` is not `dumb`.
+fn links_enabled() -> bool {
+    use std::io::IsTerminal;
+    if !LINKS.load(Ordering::Relaxed) || !std::io::stdout().is_terminal() {
+        return false;
+    }
+    std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
+}
+
+/// Wrap `text` in an OSC 8 hyperlink pointing at `url`.
+///
+/// When links are disabled, or the output is not an interactive terminal, the
+/// plain `text` is returned so the output stays clean for pipes and logs.
+pub fn hyperlink(text: &str, url: &str) -> String {
+    if links_enabled() {
+        osc8(text, url)
+    } else {
+        text.to_string()
+    }
+}
+
+/// The raw OSC 8 escape sequence (kept separate so it can be unit-tested).
+fn osc8(text: &str, url: &str) -> String {
+    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+}
+
+static PAGER: AtomicBool = AtomicBool::new(true);
+
+/// Enable or disable paging long output (``--no-pager``).
+pub fn set_pager_enabled(enabled: bool) {
+    PAGER.store(enabled, Ordering::Relaxed);
+}
+
+/// Write `text` to stdout, through a pager when one is available and stdout is
+/// a terminal. Falls back to printing directly.
+pub fn page(text: &str) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+
+    if !PAGER.load(Ordering::Relaxed) || !std::io::stdout().is_terminal() {
+        return print_direct(text);
+    }
+
+    let pager = std::env::var("PAGER")
+        .ok()
+        .filter(|pager| !pager.trim().is_empty())
+        .unwrap_or_else(|| "less -R -F -X".to_string());
+
+    if let Some(mut child) = spawn_pager(&pager)
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        // A broken pipe just means the user quit the pager early.
+        let _ = stdin.write_all(text.as_bytes());
+        drop(stdin);
+        let _ = child.wait();
+        return Ok(());
+    }
+
+    print_direct(text)
+}
+
+fn print_direct(text: &str) -> Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout();
+    stdout.write_all(text.as_bytes())?;
+    stdout.flush()?;
+    Ok(())
+}
+
+/// Start the configured pager, or `None` when it cannot be spawned.
+fn spawn_pager(pager: &str) -> Option<std::process::Child> {
+    let mut parts = pager.split_whitespace();
+    let program = parts.next()?;
+    std::process::Command::new(program)
+        .args(parts)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn human_size_units() {
+        assert_eq!(human_size(0), "0 B");
+        assert_eq!(human_size(512), "512 B");
+        assert_eq!(human_size(1024), "1.0 KiB");
+        assert_eq!(human_size(1024 * 1024), "1.0 MiB");
+    }
+
+    #[test]
+    fn parallel_map_preserves_order() {
+        let items: Vec<u32> = (0..100).collect();
+        let out = parallel_map(&items, |n| Ok(n * 2)).unwrap();
+        assert_eq!(out, items.iter().map(|n| n * 2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn parallel_map_propagates_errors() {
+        let items: Vec<u32> = (0..10).collect();
+        let out = parallel_map(&items, |n| {
+            if *n == 5 {
+                anyhow::bail!("boom")
+            } else {
+                Ok(*n)
+            }
+        });
+        assert!(out.is_err());
+    }
+
+    #[test]
+    fn natural_order_sorts_numbers_by_value() {
+        let mut names = vec![
+            "Data/file10.txt",
+            "Data/file2.txt",
+            "Data/file1.txt",
+            "Data/File20",
+            "Data/file3",
+        ];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(
+            names,
+            vec![
+                "Data/file1.txt",
+                "Data/file2.txt",
+                "Data/file3",
+                "Data/file10.txt",
+                "Data/File20",
+            ]
+        );
+        assert_eq!(natural_cmp("a", "a"), std::cmp::Ordering::Equal);
+        assert_eq!(natural_cmp("a", "A"), std::cmp::Ordering::Greater);
+    }
+
+    #[test]
+    fn mask_short_secret() {
+        assert_eq!(mask_secret("abc"), "***");
+        assert_eq!(mask_secret("abcdefghij"), "abcd…ghij");
+    }
+
+    #[test]
+    fn expands_a_leading_tilde() {
+        let home = dirs::home_dir().expect("a home directory");
+        assert_eq!(resolve_path(Path::new("/base"), "~"), home);
+        assert_eq!(
+            resolve_path(Path::new("/base"), "~/mods"),
+            home.join("mods")
+        );
+    }
+
+    #[test]
+    fn leaves_other_paths_alone() {
+        assert_eq!(
+            resolve_path(Path::new("/base"), "mods"),
+            std::path::PathBuf::from("/base/mods")
+        );
+        assert_eq!(
+            resolve_path(Path::new("/base"), "/abs"),
+            std::path::PathBuf::from("/abs")
+        );
+        // `~user` is not expanded.
+        assert_eq!(
+            resolve_path(Path::new("/base"), "~user/x"),
+            std::path::PathBuf::from("/base/~user/x")
+        );
+    }
+
+    #[test]
+    fn osc8_embeds_the_url() {
+        assert_eq!(
+            osc8("name", "https://example.com/x"),
+            "\x1b]8;;https://example.com/x\x1b\\name\x1b]8;;\x1b\\"
+        );
+    }
+}

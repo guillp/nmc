@@ -1,0 +1,206 @@
+# nmc — NexusMods CLI
+
+`nmc` is a package manager for [NexusMods](https://www.nexusmods.com/) mods and collections.
+You declare the mods you want in a small manifest, and `nmc` resolves versions, downloads archives,
+records checksums, detects file conflicts,
+and extracts everything into your game folder in a reproducible order.
+
+It is deliberately similar to package managers like `uv`/`npm`, and use the same concepts:
+
+- a human-editable manifest (`nmc.toml`),
+- a generated lock file (`nmc.lock`),
+- and a local cache (`.nmc/`).
+
+## Requirements
+
+For `nmc` to be able to download files from NexusMods, you either need:
+
+- A **NexusMods API key** (to find Account settings → _API Access_),
+  which is better if you are **NexusMods Premium**, so you can download at high speed.
+  Configure it using `nmc config set-key <your-api-key>`.
+- Or a web session cookie for <https://www.nexusmods.com>, which allows slow speed downloads.
+  To obtain it, once logged in, open your browser developper tools, go to network tab,
+  find any request to <https://www.nexusmods.com>, and copy the full "Cookie" value).
+  Configure it using `nmc config set-cookie <your-full-cookie-string>`
+
+All archive formats (`.zip`, `.7z`, `.rar`, …) are read by the pure-Rust `unarc-rs` crate —
+no external `unrar`/`7z` binary is required.
+
+## Install
+
+Either download the binary from the releases, or build your own locally:
+
+```sh
+cargo install --path .
+```
+
+## Configure
+
+An API key is optional.
+If you are a NexusMods Premium user, it allows using high-speed downloads.
+If you don't have one, you must obtain a web session cookie instead.
+
+```sh
+nmc config set-key <YOUR_API_KEY>   # validated, then stored in ~/.config/nmc/config.toml
+nmc config set-cookie <YOUR_SESSION_COOKIE>
+nmc config check                    # validate the stored key against the API
+```
+
+`set-key` validates the key against the API before saving it and refuses to store one
+that is rejected; pass `--no-check` to save it anyway.
+The key can also be supplied via the `NMC_API_KEY` or `NEXUS_API_KEY` environment variables,
+which take precedence over the config file.
+
+### Downloading Without Premium
+
+The API only hands out download links to premium members.
+If you are not premium, provide your <https://www.nexusmods.com> session cookie
+and nmc will fall back to obtaining "slow" download links using the same method
+used by the Web UI.
+
+```sh
+nmc config set-cookie 'nexusmods_session=…; cf_clearance=…'
+# or, per-shell:
+export NEXUSMODS_COOKIES='nexusmods_session=…; cf_clearance=…'
+nmc download
+```
+
+The environment variable takes precedence over the stored value.
+The cookie is only sent on download requests.
+
+`nmc config set-cookie` verifies the cookie before saving it:
+it loads the NexusMods homepage with the cookie and only stores it if you are signed in.
+No project or premium membership is needed.
+Pass `--no-check` to store it without verifying (e.g. when offline).
+
+## Quick Start
+
+```sh
+# create a dedicated folder for your local mod pack
+mkdir my-modpack
+cd my-modpack
+# initialize a mod pack
+nmc init --game baldursgate3 --target "~/Games/BG3/Mods"
+# add existing collections or mods from NexusMods
+nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
+nmc add https://www.nexusmods.com/baldursgate3/mods/1234
+# show the current mod list
+nmc show
+# donwload the mods files from NexusMods
+nmc download
+# list all files as they will be extracted
+nmc files --all
+# reorder mods as needed
+nmc order 1234 after 5678
+# create the lock file
+nmc lock        # resolve + download + record checksums and conflicts
+nmc extract     # extract into the target directory, in load order
+```
+
+## Commands
+
+| Command                             | Description                                                                                                                                                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nmc init [dir]`                    | Create a project (`nmc.toml`) in `dir` (defaults to the current directory).                                                                                                                         |
+| `nmc add <url\|id>`                 | Add a mod or a public collection. Collections add their mandatory mods only; pass `--optional` to include optional mods.                                                                            |
+| `nmc remove <id\|slug>`             | Remove a mod (numeric id) or a collection (slug).                                                                                                                                                   |
+| `nmc reset`                         | Remove every mod and collection, keeping only the project name and game. Downloaded files are kept.                                                                                                 |
+| `nmc clean`                         | Remove cached downloads that no longer match the project (`--dry-run` to preview).                                                                                                                  |
+| `nmc show`                          | Show the current mods in load order. Mod and collection names are clickable (OSC 8 links to their NexusMods pages). `--optional`/`--files` list files, `--json` dumps the manifest.                 |
+| `nmc files <id>`                    | List the files contained in a mod's downloaded archives. `--strip-levels N` and `--ignore <glob>` (repeatable, cumulative) write per-file extraction options to `nmc.toml`; `--clear` removes them. |
+| `nmc order <id> before\|after <id>` | Change the load order of a mod.                                                                                                                                                                     |
+| `nmc update`                        | Move collections to their latest revision and refresh mods. `--check` only reports.                                                                                                                 |
+| `nmc download`                      | Download every archive the project needs, smallest files first.                                                                                                                                     |
+| `nmc lock`                          | Resolve the project and write `nmc.lock` (versions, files, checksums, conflicts).                                                                                                                   |
+| `nmc extract`                       | Extract downloaded archives into the target directory.                                                                                                                                              |
+| `nmc config`                        | Manage credentials (`set-key`, `set-cookie`, `show`, `check`, `path`).                                                                                                                              |
+
+Every command accepts `-C, --project <PATH>` to point at a project directory other than the current
+one (defaults to `.`).
+Discovery walks up from that path looking for `nmc.toml`, so a subdirectory works too.
+
+Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics to stderr.
+Downloads show a two-level progress view
+(overall + current file); pass `--no-progress` to turn it off.
+
+Mod and collection names in `nmc show` are rendered as clickable terminal hyperlinks
+(OSC 8) pointing at their NexusMods page.
+They are emitted only when stdout is a terminal, so piped or redirected output stays plain;
+pass `--no-links` to disable them entirely.
+
+Mod metadata is cached on disk (`~/.cache/nmc/mods`) for an hour,
+so resolving a large collection is fast on repeated runs.
+Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes.
+
+`nmc show` and `nmc files` page their output through `$PAGER`
+(default `less -R -F -X`) when stdout is a terminal; pass `--no-pager` to disable that.
+
+## Files
+
+- **`nmc.toml`** — the manifest.
+  Records the game, the target directory, the included collections,
+  and the flat ordered list of mods.
+  Mods added directly are marked `direct`;
+  mods pulled in by a collection list the collection in `collections`,
+  and the file ids that collection pinned are recorded per mod under `collection_files`
+  (so a collection update can prune exactly its own pins).
+  Mods you removed that a collection would otherwise re-add are listed under `excluded_mods` in the
+  `[project]` table.
+- **`nmc.lock`** — the resolved, reproducible state: exact mod versions,
+  the archive files for each mod with their SHA-256 checksums,
+  and every file conflict with the mods involved and the winner.
+- **`.nmc/`** — local cache of downloaded archives (kept out of version control).
+
+### Per-File Extraction Options
+
+Some archives wrap everything in a folder, or ship files you do not want.
+Add a `[files.<file_id>]` table to `nmc.toml` to control how that archive is extracted:
+
+```toml
+[project]
+# ...
+ignore_files = ["info.json"]   # skip these paths in *every* archive
+
+[files.122054]
+strip_levels = 1        # drop the first path component (unwrap a folder)
+add_level = "Data"      # prepend a folder to every extracted path
+ignore = ["docs/*"]     # skip these paths (globs, matched after stripping)
+```
+
+- `ignore` patterns support `*` (any run of characters, including `/`) and `?` (one character).
+The options apply to both extraction and conflict detection.
+
+- `[project] ignore_files` is applied to every archive on top of each file's own `ignore`
+(e.g. BG3 archives ship an `info.json` in every mod).
+- use `*info.json` to match that name at any depth;
+- a bare `info.json` matches it only at the archive root, after `strip_levels` is applied.
+
+You can also set them from the command line, which validates them against the archive first:
+
+```sh
+nmc files 122054 --strip-levels 1
+nmc files 122054 --add-level Data    # prepend a folder
+nmc files 122054 --ignore 'docs/*'   # cumulative
+nmc files 122054 --clear             # remove the options
+```
+
+## How Conflicts Are Resolved
+
+Mods are extracted in load order, so when two mods ship the same path the later mod wins.
+`nmc lock` records each conflicting path together with the mods that provide it
+(in load order) and the winning mod.
+
+## Notes and Limitations
+
+- Mod metadata, file lists, game ids
+  and collections come from the v2 GraphQL API (`https://api.nexusmods.com/v2/graphql`).
+- The v1 REST API is used only for the premium download-link endpoint and for `config check`
+  (API key validation).
+- One project targets one game; adding a mod or collection from another game is rejected.
+- A mod can resolve to several archives: every pinned file id
+  (collections pin the exact files they were built against),
+  or the primary file when none is pinned (falling back to the newest `MAIN` file).
+- Archive extraction validates entry paths and refuses `..`/absolute paths,
+  so archives cannot escape the target directory.
+- `.zip`, `.7z` and `.rar` are all read natively in pure Rust
+  (via `unarc-rs`); no external archive tool is needed.

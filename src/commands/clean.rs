@@ -1,0 +1,183 @@
+//! `nmc clean` — remove cached downloads that the project no longer needs.
+//!
+//! Archives live in `.nmc/downloads/{mod_id}/{file_name}`. When a lock file is
+//! present its exact archive list is authoritative; without one, nmc keeps
+//! everything under a mod that is still in the project.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+
+use crate::cli::CleanArgs;
+use crate::project::Project;
+use crate::util;
+
+/// What the download cache is allowed to keep.
+enum Keep {
+    /// The exact archive paths (relative to the downloads directory) recorded in
+    /// the lock file.
+    Exact(HashSet<PathBuf>),
+    /// Everything inside these mod-id directories (used when there is no lock).
+    ByMod(HashSet<String>),
+}
+
+impl Keep {
+    fn contains(&self, relative: &Path) -> bool {
+        match self {
+            Keep::Exact(paths) => paths.contains(relative),
+            Keep::ByMod(mods) => relative
+                .components()
+                .next()
+                .map(|first| mods.contains(&first.as_os_str().to_string_lossy().to_string()))
+                .unwrap_or(false),
+        }
+    }
+}
+
+pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
+    let project = Project::load_at(project_path)?;
+    let downloads = project.downloads_dir();
+    if !downloads.is_dir() {
+        println!("Nothing to clean (no downloads cached).");
+        return Ok(());
+    }
+
+    let keep = build_keep(&project);
+
+    let mut stale = Vec::new();
+    collect_stale(&downloads, &downloads, &keep, &mut stale)?;
+
+    if stale.is_empty() {
+        println!("Nothing to clean: every cached file is still referenced by the project.");
+        return Ok(());
+    }
+
+    let mut freed = 0u64;
+    for path in &stale {
+        let size = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+        freed += size;
+        if args.dry_run {
+            println!(
+                "  would remove {} ({})",
+                project.relative(path),
+                util::human_size(size)
+            );
+        } else {
+            std::fs::remove_file(path)
+                .with_context(|| format!("failed to remove {}", path.display()))?;
+            println!(
+                "  removed {} ({})",
+                project.relative(path),
+                util::human_size(size)
+            );
+        }
+    }
+
+    if args.dry_run {
+        println!(
+            "{} stale file(s); {} would be freed (dry run, nothing deleted)",
+            stale.len(),
+            util::human_size(freed)
+        );
+    } else {
+        prune_empty_dirs(&downloads)?;
+        println!(
+            "Removed {} stale file(s), freeing {}",
+            stale.len(),
+            util::human_size(freed)
+        );
+    }
+    Ok(())
+}
+
+fn build_keep(project: &Project) -> Keep {
+    match &project.lock {
+        Some(lock) => {
+            let mut paths = HashSet::new();
+            for locked_mod in &lock.mods {
+                for file in &locked_mod.files {
+                    if let Some(archive) = &file.archive {
+                        let absolute = project.root.join(archive);
+                        if let Ok(relative) = absolute.strip_prefix(project.downloads_dir()) {
+                            paths.insert(relative.to_path_buf());
+                        }
+                    }
+                }
+            }
+            crate::vlog!("lock file references {} archive(s)", paths.len());
+            Keep::Exact(paths)
+        }
+        None => {
+            println!(
+                "No lock file found: keeping every file under a mod that is still in the project. \
+                 Run `nmc lock` first for a precise clean."
+            );
+            Keep::ByMod(
+                project
+                    .manifest
+                    .mods
+                    .iter()
+                    .map(|entry| entry.id.to_string())
+                    .collect(),
+            )
+        }
+    }
+}
+
+fn collect_stale(dir: &Path, base: &Path, keep: &Keep, out: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in
+        std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+    {
+        let path = entry?.path();
+        if path.is_dir() {
+            collect_stale(&path, base, keep, out)?;
+        } else {
+            let relative = path.strip_prefix(base).unwrap_or(&path);
+            if !keep.contains(relative) {
+                out.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remove directories that are now empty. Returns true if `dir` is empty.
+fn prune_empty_dirs(dir: &Path) -> Result<bool> {
+    let mut empty = true;
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if prune_empty_dirs(&path)? {
+                std::fs::remove_dir(&path)?;
+                crate::vlog!("removed empty directory {}", path.display());
+            } else {
+                empty = false;
+            }
+        } else {
+            empty = false;
+        }
+    }
+    Ok(empty)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_keep_matches_paths() {
+        let keep = Keep::Exact(HashSet::from([PathBuf::from("125/a.zip")]));
+        assert!(keep.contains(Path::new("125/a.zip")));
+        assert!(!keep.contains(Path::new("125/b.zip")));
+        assert!(!keep.contains(Path::new("999/a.zip")));
+    }
+
+    #[test]
+    fn by_mod_keep_matches_the_first_component() {
+        let keep = Keep::ByMod(HashSet::from(["125".to_string()]));
+        assert!(keep.contains(Path::new("125/anything.zip")));
+        assert!(keep.contains(Path::new("125/nested/thing.7z")));
+        assert!(!keep.contains(Path::new("999/anything.zip")));
+    }
+}

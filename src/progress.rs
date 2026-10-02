@@ -1,0 +1,242 @@
+//! Download progress reporting.
+//!
+//! `download` runs in two phases: first every mod is resolved against the API
+//! (a [`Collecting`] spinner), then the archives are fetched. Downloads are
+//! sequential, so a batch shows two bars: one for the whole batch (bytes, or a
+//! spinner when the total size is unknown) and one for the file currently being
+//! written. Both show the transfer speed. Disable with `--no-progress`.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Progress templates. Kept as consts so a test can assert they parse.
+const OVERALL_TEMPLATE: &str =
+    "[{bar:35}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta}) · {msg} {spinner}";
+const OVERALL_SPINNER_TEMPLATE: &str = "Downloading {bytes} ({bytes_per_sec}) · {msg}";
+const FILE_TEMPLATE: &str = "[{bar:35}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta}) · {msg}";
+
+/// Enable or disable progress bars globally.
+pub fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+/// Whether progress bars are enabled.
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// A two-level progress view for a batch of file downloads.
+pub struct Downloads {
+    multi: MultiProgress,
+    overall: ProgressBar,
+    file: ProgressBar,
+    files_total: u64,
+    files_done: AtomicU64,
+}
+
+impl Downloads {
+    /// `total_bytes` may be 0 when the sizes are not all known.
+    pub fn new(files_total: u64, total_bytes: u64) -> Self {
+        let multi = MultiProgress::new();
+        if !enabled() || files_total == 0 {
+            return Self {
+                multi,
+                overall: ProgressBar::hidden(),
+                file: ProgressBar::hidden(),
+                files_total,
+                files_done: AtomicU64::new(0),
+            };
+        }
+
+        let overall = if total_bytes > 0 {
+            let bar = multi.add(ProgressBar::new(total_bytes));
+            bar.set_style(
+                ProgressStyle::with_template(OVERALL_TEMPLATE)
+                    .unwrap_or_else(|_| ProgressStyle::default_bar()),
+            );
+            // Keep the trailing spinner animating even while a chunk is in
+            // flight, so a slow transfer still looks alive.
+            bar.enable_steady_tick(Duration::from_millis(120));
+            bar
+        } else {
+            let bar = multi.add(ProgressBar::new_spinner());
+            bar.set_style(
+                ProgressStyle::with_template(OVERALL_SPINNER_TEMPLATE)
+                    .unwrap_or_else(|_| ProgressStyle::default_spinner()),
+            );
+            bar.enable_steady_tick(Duration::from_millis(120));
+            bar
+        };
+        overall.set_message(files_label(0, files_total));
+
+        let file = multi.add(ProgressBar::new(0));
+        file.set_style(
+            ProgressStyle::with_template(FILE_TEMPLATE)
+                .unwrap_or_else(|_| ProgressStyle::default_bar()),
+        );
+
+        Self {
+            multi,
+            overall,
+            file,
+            files_total,
+            files_done: AtomicU64::new(0),
+        }
+    }
+
+    /// Begin a file, showing its name and (when known) its size.
+    pub fn start_file(&self, label: &str, size: Option<u64>) {
+        self.file.set_length(size.unwrap_or(0));
+        self.file.set_position(0);
+        self.file.set_message(truncate(label));
+    }
+
+    /// Report bytes written for the current file.
+    pub fn advance(&self, bytes: u64) {
+        self.file.inc(bytes);
+        self.overall.inc(bytes);
+    }
+
+    /// Finish the current file.
+    pub fn finish_file(&self) {
+        self.file.set_position(self.file.length().unwrap_or(0));
+        self.bump_files_done();
+    }
+
+    fn bump_files_done(&self) {
+        let done = self.files_done.fetch_add(1, Ordering::Relaxed) + 1;
+        self.overall
+            .set_message(files_label(done, self.files_total));
+    }
+
+    /// Clear the progress view.
+    pub fn finish(&self) {
+        self.file.finish_and_clear();
+        self.overall.finish_and_clear();
+        let _ = self.multi.clear();
+    }
+}
+
+/// A single-line progress view for a phase that walks a list of items
+/// (resolving mods, checking collections, ...). It names the item currently
+/// being handled, which is useful when a large collection takes a while.
+pub struct Collecting {
+    bar: ProgressBar,
+    total: u64,
+    started: AtomicU64,
+}
+
+impl Collecting {
+    /// `label` is the leading text (e.g. `Resolving mods`); `total` the count.
+    pub fn new(label: &str, total: u64) -> Self {
+        let bar = if !enabled() || total == 0 {
+            ProgressBar::hidden()
+        } else {
+            let bar = ProgressBar::new_spinner();
+            bar.set_style(
+                ProgressStyle::with_template(&collecting_template(label))
+                    .unwrap_or_else(|_| ProgressStyle::default_spinner()),
+            );
+            bar.enable_steady_tick(Duration::from_millis(120));
+            bar
+        };
+        bar.set_message(format!("0/{total}"));
+        Self {
+            bar,
+            total,
+            started: AtomicU64::new(0),
+        }
+    }
+
+    /// Note that `current` is about to be handled.
+    pub fn tick(&self, current: &str) {
+        let started = self.started.fetch_add(1, Ordering::Relaxed) + 1;
+        self.bar
+            .set_message(resolving_label(started, self.total, current));
+    }
+
+    /// Clear the progress view.
+    pub fn finish(&self) {
+        self.bar.finish_and_clear();
+    }
+}
+
+fn collecting_template(label: &str) -> String {
+    format!("{label} {{spinner}} {{msg}}")
+}
+
+fn files_label(done: u64, total: u64) -> String {
+    format!("{done}/{total} files")
+}
+
+fn resolving_label(started: u64, total: u64, current: &str) -> String {
+    format!("{started}/{total} · {}", truncate(current))
+}
+
+fn truncate(label: &str) -> String {
+    const MAX: usize = 48;
+    if label.chars().count() <= MAX {
+        label.to_string()
+    } else {
+        let head: String = label.chars().take(MAX - 1).collect();
+        format!("{head}…")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_labels_are_unchanged() {
+        assert_eq!(truncate("mod-1.zip"), "mod-1.zip");
+    }
+
+    #[test]
+    fn long_labels_are_truncated() {
+        let long = "a".repeat(60);
+        let out = truncate(&long);
+        assert_eq!(out.chars().count(), 48);
+        assert!(out.ends_with('…'));
+    }
+
+    #[test]
+    fn files_label_formats_counts() {
+        assert_eq!(files_label(3, 10), "3/10 files");
+    }
+
+    #[test]
+    fn resolving_label_formats_counts() {
+        assert_eq!(resolving_label(2, 5, "a mod"), "2/5 · a mod");
+    }
+
+    #[test]
+    fn collecting_template_is_valid() {
+        assert!(ProgressStyle::with_template(&collecting_template("Resolving mods")).is_ok());
+    }
+
+    #[test]
+    fn progress_templates_are_valid() {
+        for template in [OVERALL_TEMPLATE, OVERALL_SPINNER_TEMPLATE, FILE_TEMPLATE] {
+            assert!(
+                ProgressStyle::with_template(template).is_ok(),
+                "invalid progress template: {template}"
+            );
+        }
+    }
+
+    #[test]
+    fn tracks_overall_and_file_progress() {
+        let downloads = Downloads::new(2, 100);
+        downloads.start_file("a.zip", Some(60));
+        downloads.advance(60);
+        downloads.finish_file();
+        assert_eq!(downloads.overall.position(), 60);
+        assert_eq!(downloads.file.position(), 60);
+        downloads.finish();
+    }
+}

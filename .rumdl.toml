@@ -1,0 +1,17 @@
+[global]
+extend-enable = ["MD060", "MD063"]
+
+[MD013]
+line-length = 100
+reflow = true
+reflow-mode = "semantic-line-breaks"
+code-blocks = false                  # Exclude code blocks from line length check
+tables = false                       # Exclude tables from line length check
+headings = true                      # Include headings in line length check
+
+[MD044]
+names = ["nmc", "Markdown", "GitHub"]
+code-blocks = false
+
+[MD060]
+style = "aligned"

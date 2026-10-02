@@ -1,0 +1,121 @@
+//! `nmc show` — display the current project contents.
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use anyhow::Result;
+
+use crate::cli::ShowArgs;
+use crate::commands::nexus_client;
+use crate::nexus::url;
+use crate::project::Project;
+use crate::util;
+
+pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
+    let project = Project::load_at(project_path)?;
+
+    if args.json {
+        let json = serde_json::to_string_pretty(&project.manifest)?;
+        return util::page(&format!("{json}\n"));
+    }
+
+    let game = project.manifest.project.game.clone();
+    let mut out = String::new();
+
+    let _ = writeln!(out, "Project: {}", project.manifest.project.name);
+    let _ = writeln!(out, "Game:    {game}");
+    let _ = writeln!(out, "Target:  {}", project.target_dir().display());
+
+    if !project.manifest.collections.is_empty() {
+        let _ = writeln!(out, "\nCollections:");
+        for collection in &project.manifest.collections {
+            let suffix = collection
+                .name
+                .as_deref()
+                .map(|name| format!(" — {name}"))
+                .unwrap_or_default();
+            let slug = util::hyperlink(
+                &collection.slug,
+                &url::collection_page(&game, &collection.slug),
+            );
+            let _ = writeln!(out, "  {slug} (revision {}){suffix}", collection.revision);
+        }
+    }
+
+    let _ = writeln!(out, "\nMods (load order):");
+    if project.manifest.mods.is_empty() {
+        let _ = writeln!(out, "  (none)");
+        return util::page(&out);
+    }
+
+    let client = if args.optional || args.files {
+        Some(nexus_client()?)
+    } else {
+        None
+    };
+
+    // Display collections by name where known, falling back to the slug.
+    let collection_label = |slug: &str| -> String {
+        project
+            .manifest
+            .find_collection(slug)
+            .and_then(|collection| collection.name.clone())
+            .unwrap_or_else(|| slug.to_string())
+    };
+
+    for (index, entry) in project.manifest.mods.iter().enumerate() {
+        let version = project
+            .lock
+            .as_ref()
+            .and_then(|lock| lock.find_mod(entry.id))
+            .and_then(|locked| locked.version.clone())
+            .or_else(|| entry.version.clone());
+
+        let name = entry
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("mod {}", entry.id));
+        let name = util::hyperlink(&name, &url::mod_page(&game, entry.id));
+        let mut line = format!("  {:>3}. {} [{}]", index + 1, name, entry.id);
+        if let Some(version) = version {
+            let _ = write!(line, " v{version}");
+        }
+        if entry.direct {
+            line.push_str(" (direct)");
+        }
+        if !entry.collections.is_empty() {
+            let names: Vec<String> = entry
+                .collections
+                .iter()
+                .map(|slug| {
+                    util::hyperlink(&collection_label(slug), &url::collection_page(&game, slug))
+                })
+                .collect();
+            let _ = write!(line, " (from {})", names.join(", "));
+        }
+        let _ = writeln!(out, "{line}");
+
+        if let Some(client) = &client {
+            let files = client
+                .mod_files(&project.manifest.project.game, entry.id)?
+                .files;
+            for file in &files {
+                let show = if args.files { true } else { file.is_optional() };
+                if !show {
+                    continue;
+                }
+                let category = file.category_name.as_deref().unwrap_or("?");
+                let size = file
+                    .size
+                    .map(util::human_size)
+                    .unwrap_or_else(|| "?".to_string());
+                let _ = writeln!(
+                    out,
+                    "        - [{category}] {} (file_id {}, {size})",
+                    file.name, file.file_id
+                );
+            }
+        }
+    }
+    util::page(&out)
+}

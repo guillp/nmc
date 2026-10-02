@@ -1,0 +1,394 @@
+//! `nmc files` — list the files contained in a mod's archives, and configure
+//! how each archive is extracted.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+
+use crate::archive;
+use crate::cli::FilesArgs;
+use crate::manifest::FileOptions;
+use crate::project::Project;
+use crate::util;
+
+pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
+    let mut project = Project::load_at(project_path)?;
+
+    if args.all {
+        if args.mod_id.is_some() {
+            bail!("--all lists every mod; do not pass a mod id");
+        }
+        if args.clear
+            || args.strip_levels.is_some()
+            || args.add_level.is_some()
+            || !args.ignore.is_empty()
+        {
+            bail!(
+                "--all cannot be combined with --clear/--strip-levels/--add-level/--ignore, which apply to one file"
+            );
+        }
+        return list_all(&project, args.folders);
+    }
+
+    let Some(mod_id) = args.mod_id else {
+        bail!("a mod id is required (or pass --all to list every mod)");
+    };
+    let archives = archives_for(&project, mod_id);
+
+    // Any directive flag turns this into a write.
+    if args.clear
+        || args.strip_levels.is_some()
+        || args.add_level.is_some()
+        || !args.ignore.is_empty()
+    {
+        configure(&mut project, mod_id, &args, &archives)?;
+    }
+
+    if archives.is_empty() {
+        bail!(
+            "no downloaded archive found for mod {mod_id}; run `nmc download` (and `nmc lock`) first"
+        );
+    }
+
+    let name = project
+        .lock
+        .as_ref()
+        .and_then(|lock| lock.find_mod(mod_id))
+        .map(|locked| locked.name.clone())
+        .or_else(|| {
+            project
+                .manifest
+                .find_mod(mod_id)
+                .and_then(|entry| entry.name.clone())
+        });
+
+    let mut out = String::new();
+    match &name {
+        Some(name) => {
+            let _ = writeln!(out, "{mod_id} ({name})");
+        }
+        None => {
+            let _ = writeln!(out, "{mod_id}");
+        }
+    }
+    for (file_id, path) in &archives {
+        let label = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let _ = writeln!(out, "  {label}:");
+        let options = project.manifest.effective_file_options(*file_id);
+        let entries = archive::list(path, &options)?;
+        if args.folders {
+            let lines = render_tree(&folder_paths(&entries));
+            if lines.is_empty() {
+                let _ = writeln!(out, "    (no folders)");
+            }
+            for line in lines {
+                let _ = writeln!(out, "    {line}");
+            }
+        } else {
+            for entry in entries {
+                let _ = writeln!(out, "    {entry}");
+            }
+        }
+    }
+    crate::util::page(&out)
+}
+
+/// List the folders produced by every mod's archives as one flat, naturally
+/// sorted list, with the mod id shown next to each folder.
+fn list_all(project: &Project, folders: bool) -> Result<()> {
+    let mut rows: Vec<(String, u64)> = Vec::new();
+    let mut found_archive = false;
+    for entry in &project.manifest.mods {
+        for (file_id, path) in archives_for(project, entry.id) {
+            found_archive = true;
+            let options = project.manifest.effective_file_options(file_id);
+            let entries = archive::list(&path, &options)?;
+            if folders {
+                for folder in folder_paths(&entries) {
+                    rows.push((folder, entry.id));
+                }
+            } else {
+                for archive_entry in entries {
+                    rows.push((archive_entry, entry.id));
+                }
+            }
+        }
+    }
+
+    if !found_archive {
+        bail!("no downloaded archives found; run `nmc download` (and `nmc lock`) first");
+    }
+    rows.sort_by(|a, b| util::natural_cmp(&a.0, &b.0).then_with(|| a.1.cmp(&b.1)));
+    if folders {
+        if rows.is_empty() {
+            bail!("no folders found in the downloaded archives");
+        }
+        // Several files can share a folder; keep one row per (folder, mod).
+        rows.dedup();
+    }
+
+    let mut out = String::new();
+    for (path, mod_id) in &rows {
+        let _ = writeln!(out, "{path}  (mod {mod_id})");
+    }
+    util::page(&out)
+}
+
+/// The distinct folders containing the given file entries, including every
+/// ancestor, as naturally sorted relative paths.
+fn folder_paths(entries: &[String]) -> Vec<String> {
+    let mut folders = Vec::new();
+    for entry in entries {
+        let mut parts: Vec<&str> = entry.split('/').collect();
+        // Drop the file name; every remaining prefix is a folder.
+        parts.pop();
+        let mut path = String::new();
+        for part in parts {
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(part);
+            folders.push(path.clone());
+        }
+    }
+    folders.sort_by(|a, b| util::natural_cmp(a, b));
+    folders.dedup();
+    folders
+}
+
+/// Render sorted folder paths as an indented tree, each line showing only the
+/// folder's own name.
+fn render_tree(folders: &[String]) -> Vec<String> {
+    folders
+        .iter()
+        .map(|folder| {
+            let depth = folder.matches('/').count();
+            let name = folder.rsplit('/').next().unwrap_or(folder);
+            format!("{}{name}", "  ".repeat(depth))
+        })
+        .collect()
+}
+
+/// Write the extraction options requested on the command line into the
+/// manifest, validating them against the archive first.
+fn configure(
+    project: &mut Project,
+    mod_id: u64,
+    args: &FilesArgs,
+    archives: &[(u64, PathBuf)],
+) -> Result<()> {
+    let target = target_file_id(project, mod_id, args.file)?;
+    let Some((_, path)) = archives.iter().find(|(file_id, _)| *file_id == target) else {
+        bail!("no downloaded archive for file {target}; run `nmc download` first");
+    };
+
+    if args.clear {
+        project.manifest.files.remove(&target);
+        project.save_manifest()?;
+        println!("Cleared extraction options for file {target}");
+        return Ok(());
+    }
+
+    // The options as they will be after this command: `strip_levels` and
+    // `add_level` replace, `ignore` accumulates.
+    let mut options = project.manifest.file_options(target);
+    if let Some(levels) = args.strip_levels {
+        options.strip_levels = levels;
+    }
+    if let Some(level) = &args.add_level {
+        let Some(normalized) = archive::normalize(level) else {
+            bail!("`--add-level {level}` is not a valid folder path");
+        };
+        options.add_level = Some(normalized);
+    }
+    for pattern in &args.ignore {
+        if !options.ignore.contains(pattern) {
+            options.ignore.push(pattern.clone());
+        }
+    }
+
+    // Validate against the archive so a typo is caught immediately.
+    let entries = archive::list(path, &FileOptions::default())?;
+    validate_strip_levels(&entries, options.strip_levels)?;
+    let stripped: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| archive::strip_components(entry, options.strip_levels))
+        .collect();
+    for pattern in &args.ignore {
+        if !stripped
+            .iter()
+            .any(|entry| archive::glob_match(pattern, entry))
+        {
+            bail!(
+                "`--ignore {pattern}` matches nothing in {} (typo?)",
+                path.display()
+            );
+        }
+    }
+
+    project.manifest.files.insert(target, options.clone());
+    project.save_manifest()?;
+    println!(
+        "Updated extraction options for file {target}: strip_levels = {}, add_level = {}, ignore = [{}]",
+        options.strip_levels,
+        options.add_level.as_deref().unwrap_or("-"),
+        options.ignore.join(", ")
+    );
+    Ok(())
+}
+
+/// The file id a directive applies to: the one requested, or the mod's only
+/// file.
+fn target_file_id(project: &Project, mod_id: u64, requested: Option<u64>) -> Result<u64> {
+    if let Some(file_id) = requested {
+        return Ok(file_id);
+    }
+    let file_ids = project
+        .manifest
+        .find_mod(mod_id)
+        .map(|entry| entry.effective_file_ids())
+        .unwrap_or_default();
+    match file_ids.as_slice() {
+        [only] => Ok(*only),
+        [] => bail!("mod {mod_id} has no pinned file; add one with `nmc add <mod> --file <id>`"),
+        _ => bail!("mod {mod_id} has several files; pass --file <id>"),
+    }
+}
+
+/// `strip_levels` must leave something behind for every entry.
+fn validate_strip_levels(entries: &[String], levels: u32) -> Result<()> {
+    if levels == 0 {
+        return Ok(());
+    }
+    let shallowest = entries
+        .iter()
+        .map(|entry| entry.split('/').count())
+        .min()
+        .unwrap_or(0);
+    if shallowest <= levels as usize {
+        bail!(
+            "strip_levels = {levels} is too deep: the archive has entries only {shallowest} level(s) deep"
+        );
+    }
+    Ok(())
+}
+
+/// The archives on disk that belong to `mod_id`, with the file id each came
+/// from (0 when unknown).
+///
+/// The lock file knows the exact archives; without one (or when it has no
+/// archive paths) we fall back to whatever is cached for the mod.
+fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
+    let dir = project.downloads_dir().join(mod_id.to_string());
+
+    let mut paths: Vec<(u64, PathBuf)> =
+        match project.lock.as_ref().and_then(|lock| lock.find_mod(mod_id)) {
+            Some(locked) => locked
+                .files
+                .iter()
+                .map(|file| {
+                    let path = match &file.archive {
+                        Some(archive) => project.root.join(archive),
+                        None => dir.join(&file.file_name),
+                    };
+                    (file.file_id, path)
+                })
+                .collect(),
+            None => match std::fs::read_dir(&dir) {
+                Ok(entries) => entries.flatten().map(|entry| (0, entry.path())).collect(),
+                Err(_) => Vec::new(),
+            },
+        };
+
+    paths.retain(|(_, path)| path.is_file() && archive::detect(path).is_some());
+    paths.sort_by(|a, b| a.1.cmp(&b.1));
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::{Manifest, ProjectInfo};
+    use std::collections::BTreeMap;
+
+    fn empty_project(root: PathBuf) -> Project {
+        Project {
+            root,
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: Vec::new(),
+                files: BTreeMap::new(),
+            },
+            lock: None,
+        }
+    }
+
+    #[test]
+    fn falls_back_to_the_downloads_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("notes.txt"), b"not an archive").unwrap();
+        std::fs::write(downloads.join("a.zip"), b"x").unwrap();
+
+        let project = empty_project(dir.path().to_path_buf());
+        let archives = archives_for(&project, 125);
+        // The non-archive is ignored; the .zip is kept.
+        assert_eq!(archives.len(), 1);
+        assert!(archives[0].1.ends_with("a.zip"));
+        assert!(archives_for(&project, 999).is_empty());
+    }
+
+    #[test]
+    fn strip_levels_must_leave_something() {
+        let entries = vec![
+            "Wrapper/Data/a.esp".to_string(),
+            "Wrapper/b.txt".to_string(),
+        ];
+        assert!(validate_strip_levels(&entries, 0).is_ok());
+        assert!(validate_strip_levels(&entries, 1).is_ok());
+        assert!(validate_strip_levels(&entries, 2).is_err());
+    }
+
+    #[test]
+    fn folder_paths_include_ancestors_and_dedupe() {
+        let entries = vec![
+            "Data/Sub/file2.esp".to_string(),
+            "Data/Sub/file10.esp".to_string(),
+            "Data/other.esp".to_string(),
+            "root.esp".to_string(),
+        ];
+        assert_eq!(
+            folder_paths(&entries),
+            vec!["Data".to_string(), "Data/Sub".to_string()]
+        );
+    }
+
+    #[test]
+    fn render_tree_indents_by_depth() {
+        let folders = vec![
+            "Data".to_string(),
+            "Data/Sub".to_string(),
+            "Shared".to_string(),
+        ];
+        assert_eq!(
+            render_tree(&folders),
+            vec![
+                "Data".to_string(),
+                "  Sub".to_string(),
+                "Shared".to_string()
+            ]
+        );
+    }
+}

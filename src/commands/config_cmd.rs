@@ -1,0 +1,113 @@
+//! `nmc config` — manage the global configuration.
+
+use anyhow::{Context, Result, bail};
+
+use crate::cli::{ConfigArgs, ConfigCommand};
+use crate::commands::nexus_client;
+use crate::config::{COOKIES_ENV, Config};
+use crate::nexus::NexusClient;
+use crate::util;
+
+pub fn run(args: ConfigArgs) -> Result<()> {
+    match args.command {
+        ConfigCommand::SetKey { key, no_check } => {
+            let key = key.trim().to_string();
+            if key.is_empty() {
+                bail!("the API key is empty");
+            }
+            let mut config = Config::load()?;
+
+            let verified = if no_check {
+                false
+            } else {
+                // Validate before saving so a bad key is never written to the config.
+                let client = NexusClient::new(Some(key.clone()), config.cookies())?;
+                let user = client.validate().with_context(|| {
+                    "the API key was rejected by api.nexusmods.com — check it in your account settings, \
+                     or pass --no-check to save it anyway. The config was left unchanged"
+                })?;
+                println!(
+                    "API key is valid for user `{}` (premium: {})",
+                    user.name.as_deref().unwrap_or("unknown"),
+                    if user.is_premium { "yes" } else { "no" }
+                );
+                true
+            };
+
+            config.api_key = Some(key);
+            config.save()?;
+            let status = if verified { "verified" } else { "not verified" };
+            println!("API key saved to {} ({status})", Config::path()?.display());
+        }
+        ConfigCommand::SetCookie { cookie, no_check } => {
+            let cookie = cookie.trim().to_string();
+            if cookie.is_empty() {
+                bail!("the cookie string is empty");
+            }
+            let mut config = Config::load()?;
+
+            let verified = if no_check {
+                false
+            } else {
+                // Verify before saving so a bad cookie is never written to the config.
+                let client = NexusClient::new(config.api_key(), Some(cookie.clone()))?;
+                match client.check_cookie() {
+                    Ok(true) => true,
+                    Ok(false) => bail!(
+                        "the cookie was rejected — www.nexusmods.com did not sign the session in.\n\
+                         Log in again and copy a fresh cookie, or pass --no-check to save it anyway.\n\
+                         The config was left unchanged."
+                    ),
+                    Err(error) => {
+                        return Err(error.context(
+                            "could not verify the cookie (pass --no-check to save it anyway). The config was left unchanged",
+                        ));
+                    }
+                }
+            };
+
+            config.cookies = Some(cookie);
+            config.save()?;
+            let status = if verified { "verified" } else { "not verified" };
+            println!(
+                "Session cookie saved to {} ({status})",
+                Config::path()?.display()
+            );
+        }
+        ConfigCommand::Show => {
+            let config = Config::load()?;
+            match config.api_key() {
+                Some(key) => println!("API key: {}", util::mask_secret(&key)),
+                None => println!(
+                    "No API key configured (optional; a key raises the rate limit). Set NMC_API_KEY or run `nmc config set-key <KEY>`."
+                ),
+            }
+            match config.cookies() {
+                Some(cookie) => println!(
+                    "Session cookie: {} ({} bytes)",
+                    util::mask_secret(&cookie),
+                    cookie.len()
+                ),
+                None => println!(
+                    "No session cookie configured (optional; needed for non-premium downloads). Set {COOKIES_ENV} or run `nmc config set-cookie <COOKIE>`."
+                ),
+            }
+        }
+        ConfigCommand::Check => {
+            let config = Config::load()?;
+            if config.api_key().is_none() {
+                println!("No API key configured (optional; a key raises the rate limit).");
+                return Ok(());
+            }
+            let client = nexus_client()?;
+            let user = client.validate()?;
+            println!(
+                "API key is valid for user `{}` (premium: {})",
+                user.name.as_deref().unwrap_or("unknown"),
+                if user.is_premium { "yes" } else { "no" }
+            );
+        }
+        ConfigCommand::Path => println!("{}", Config::path()?.display()),
+    }
+    Ok(())
+}

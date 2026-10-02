@@ -1,0 +1,91 @@
+//! Global nmc configuration, stored at `~/.config/nmc/config.toml`.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::util;
+
+/// Environment variable holding the NexusMods session cookie(s).
+pub const COOKIES_ENV: &str = "NEXUSMODS_COOKIES";
+/// Environment variables holding the NexusMods API key.
+pub const API_KEY_ENVS: [&str; 2] = ["NMC_API_KEY", "NEXUS_API_KEY"];
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    /// Session cookie for www.nexusmods.com, used for non-premium downloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cookies: Option<String>,
+}
+
+impl Config {
+    /// Path to the global config file.
+    pub fn path() -> Result<PathBuf> {
+        let dir = dirs::config_dir().context("could not determine the user config directory")?;
+        Ok(dir.join("nmc").join("config.toml"))
+    }
+
+    /// Load the config, returning defaults when the file does not exist.
+    pub fn load() -> Result<Self> {
+        let path = Self::path()?;
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        let cfg =
+            toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))?;
+        Ok(cfg)
+    }
+
+    /// Persist the config to disk.
+    pub fn save(&self) -> Result<()> {
+        let path = Self::path()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = toml::to_string_pretty(self)?;
+        util::atomic_write(&path, text.as_bytes())?;
+        Ok(())
+    }
+
+    /// Resolve the effective API key.
+    pub fn api_key(&self) -> Option<String> {
+        resolve(&API_KEY_ENVS, self.api_key.as_deref())
+    }
+
+    /// Resolve the effective session cookie.
+    pub fn cookies(&self) -> Option<String> {
+        resolve(&[COOKIES_ENV], self.cookies.as_deref())
+    }
+}
+
+/// Environment variables take precedence over the stored value.
+fn resolve(vars: &[&str], stored: Option<&str>) -> Option<String> {
+    for var in vars {
+        if let Ok(value) = std::env::var(var) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    stored
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_values_are_trimmed_and_filtered() {
+        assert_eq!(resolve(&[], Some("  abc  ")), Some("abc".to_string()));
+        assert_eq!(resolve(&[], Some("   ")), None);
+        assert_eq!(resolve(&[], None), None);
+    }
+}

@@ -1,0 +1,127 @@
+//! The lock file (`nmc.lock`): a fully resolved, reproducible snapshot of the
+//! project. It records exact mod versions, the archive files for each mod with
+//! their checksums, and the file conflicts between mods together with the
+//! resolution order.
+
+use serde::{Deserialize, Serialize};
+
+pub const LOCK_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockFile {
+    pub version: u32,
+    /// Unix timestamp (seconds) at which the lock was generated.
+    pub generated_at: u64,
+    pub game: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub collections: Vec<LockedCollection>,
+    #[serde(default)]
+    pub mods: Vec<LockedMod>,
+    #[serde(default)]
+    pub conflicts: Vec<Conflict>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockedCollection {
+    pub slug: String,
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockedMod {
+    pub id: u64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<String>,
+    pub files: Vec<LockedFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockedFile {
+    pub file_id: u64,
+    pub name: String,
+    pub file_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Path to the downloaded archive, relative to the project root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A file provided by more than one mod.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Conflict {
+    /// The conflicting path inside the archives.
+    pub path: String,
+    /// Mod ids that provide this path, in load order (ascending priority).
+    pub mods: Vec<u64>,
+    /// The mod that wins: the last one in load order.
+    pub winner: u64,
+}
+
+impl LockFile {
+    pub fn find_mod(&self, id: u64) -> Option<&LockedMod> {
+        self.mods.iter().find(|m| m.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_through_json() {
+        let lock = LockFile {
+            version: LOCK_VERSION,
+            generated_at: 1_700_000_000,
+            game: "baldursgate3".into(),
+            target: Some("mods".into()),
+            collections: vec![LockedCollection {
+                slug: "abc".into(),
+                revision: 2,
+                name: None,
+            }],
+            mods: vec![LockedMod {
+                id: 10,
+                name: "Mod".into(),
+                version: Some("1.2".into()),
+                collections: vec!["abc".into()],
+                files: vec![LockedFile {
+                    file_id: 99,
+                    name: "Main".into(),
+                    file_name: "mod.zip".into(),
+                    version: Some("1.2".into()),
+                    category: Some("MAIN".into()),
+                    size: Some(1024),
+                    sha256: Some("abc".into()),
+                    archive: Some(".nmc/downloads/10/mod.zip".into()),
+                    url: None,
+                }],
+            }],
+            conflicts: vec![Conflict {
+                path: "Data/foo.esp".into(),
+                mods: vec![10, 11],
+                winner: 11,
+            }],
+        };
+        let text = serde_json::to_string_pretty(&lock).unwrap();
+        let parsed: LockFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.mods[0].files[0].file_id, 99);
+        assert_eq!(parsed.conflicts[0].winner, 11);
+        assert_eq!(parsed.version, LOCK_VERSION);
+    }
+}
