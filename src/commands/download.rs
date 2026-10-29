@@ -91,15 +91,15 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
             downloaded += 1;
         }
         if details {
-            let sha256 = util::hash_file(&path)?;
+            let hash = util::hash_file(&path)?;
             let size = file
                 .size
                 .unwrap_or_else(|| std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0));
             println!(
-                "  {} ({}) sha256:{}",
+                "  {} ({}) blake3:{}",
                 file.file_name,
                 util::human_size(size),
-                &sha256[..12]
+                &hash[..12]
             );
         }
     }
@@ -303,7 +303,7 @@ mod tests {
                         version: None,
                         category: None,
                         size: None,
-                        sha256: None,
+                        blake3: None,
                         archive: None,
                         url: None,
                     }],

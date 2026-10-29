@@ -8,9 +8,9 @@ use crate::cli::LockArgs;
 use crate::commands::nexus_client;
 use crate::lockfile::{LOCK_VERSION, LockFile, LockedCollection, LockedFile, LockedMod};
 use crate::nexus::NexusClient;
-use crate::progress::{Collecting, Downloads};
+use crate::progress::{Collecting, Downloads, Hashing, hashing_label};
 use crate::project::Project;
-use crate::resolve::{self, ResolvedMod};
+use crate::resolve::{self, ResolvedFile, ResolvedMod};
 use crate::util;
 use crate::{archive, conflict};
 
@@ -67,18 +67,33 @@ pub fn build_lock(
         download_archives(project, client, &game, resolved_mods)?;
     }
 
-    let total_files: u64 = resolved_mods.iter().map(|m| m.files.len() as u64).sum();
-    let progress = download.then(|| Collecting::new("Hashing archives", total_files));
-
-    // Hash and inspect every archive in parallel: hashing is CPU-bound, so a
-    // large collection benefits from spreading the files over the cores.
-    let inspected = util::parallel_map(resolved_mods, |resolved| {
-        let mut locked_files = Vec::new();
-        let mut contents = Vec::new();
-        for file in &resolved.files {
-            if let Some(progress) = &progress {
-                progress.tick(&file.file_name);
+    // Progress by bytes: a count of files would race to the total while the few
+    // multi-gigabyte archives are still being hashed, and then sit there. The
+    // total is the on-disk size of every archive we are about to hash.
+    let hashing = if download {
+        let mut total_bytes = 0u64;
+        for resolved in resolved_mods {
+            let dir = project.downloads_dir().join(resolved.id.to_string());
+            for file in &resolved.files {
+                let path = resolve::archive_path(&dir, file);
+                total_bytes += archive_size(&path, file);
             }
+        }
+        Some(Hashing::new("Hashing archives", total_bytes))
+    } else {
+        None
+    };
+
+    // Hash and inspect every archive. A single archive is hashed with BLAKE3's
+    // parallel implementation (memory-mapped, split into blocks), so a
+    // multi-gigabyte archive uses the whole pool instead of one core — files are
+    // walked one at a time rather than in parallel, since the parallelism now
+    // lives inside each file.
+    let mut locked_mods: Vec<LockedMod> = Vec::with_capacity(resolved_mods.len());
+    let mut contents: Vec<(u64, Vec<String>)> = Vec::new();
+    for resolved in resolved_mods {
+        let mut files = Vec::with_capacity(resolved.files.len());
+        for file in &resolved.files {
             let mut locked = LockedFile {
                 file_id: file.file_id,
                 name: file.name.clone(),
@@ -86,41 +101,38 @@ pub fn build_lock(
                 version: file.version.clone(),
                 category: file.category.clone(),
                 size: file.size,
-                sha256: None,
+                blake3: None,
                 archive: None,
                 url: file.url.clone(),
             };
             if download {
                 let dir = project.downloads_dir().join(resolved.id.to_string());
                 let path = resolve::archive_path(&dir, file);
-                locked.sha256 = Some(util::hash_file(&path)?);
+                if let Some(hashing) = &hashing {
+                    hashing.set_current(&hashing_label(&resolved.name, &file.file_name, file.size));
+                }
+                locked.blake3 = Some(util::hash_file_with(&path, |bytes| {
+                    if let Some(hashing) = &hashing {
+                        hashing.advance(bytes);
+                    }
+                })?);
                 locked.archive = Some(project.relative(&path));
                 let options = project.manifest.effective_file_options(file.file_id);
                 contents.push((resolved.id, archive::list(&path, &options)?));
             }
-            locked_files.push(locked);
+            files.push(locked);
         }
-        Ok((
-            LockedMod {
-                id: resolved.id,
-                name: resolved.name.clone(),
-                version: resolved.version.clone(),
-                collections: resolved.collections.clone(),
-                files: locked_files,
-            },
-            contents,
-        ))
-    })?;
-
-    if let Some(progress) = &progress {
-        progress.finish();
+        locked_mods.push(LockedMod {
+            id: resolved.id,
+            name: resolved.name.clone(),
+            version: resolved.version.clone(),
+            collections: resolved.collections.clone(),
+            files,
+        });
     }
 
-    let mut locked_mods = Vec::new();
-    let mut contents: Vec<(u64, Vec<String>)> = Vec::new();
-    for (locked, mut mod_contents) in inspected {
-        locked_mods.push(locked);
-        contents.append(&mut mod_contents);
+    if let Some(hashing) = &hashing {
+        hashing.finish();
     }
 
     let collections = project
@@ -143,6 +155,13 @@ pub fn build_lock(
         mods: locked_mods,
         conflicts: conflict::detect(&contents),
     })
+}
+
+/// The on-disk size of an archive, falling back to the size the API reported.
+fn archive_size(path: &std::path::Path, file: &ResolvedFile) -> u64 {
+    std::fs::metadata(path)
+        .map(|meta| meta.len())
+        .unwrap_or_else(|_| file.size.unwrap_or(0))
 }
 
 /// Download every archive that is missing from the cache, showing progress.

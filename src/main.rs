@@ -14,6 +14,12 @@ mod util;
 mod verbose;
 
 fn main() {
+    // Size the hashing thread pool up front: half the cores, so a long run
+    // leaves the machine responsive.
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(util::worker_count())
+        .build_global();
+
     if let Err(err) = cli::run() {
         eprintln!("error: {err:#}");
         std::process::exit(1);

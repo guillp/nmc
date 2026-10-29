@@ -170,10 +170,18 @@ pub struct OrderArgs {
     /// The mod to move
     pub mod_id: u64,
     /// Where to move it relative to the other mod
-    #[arg(value_enum)]
-    pub position: Position,
+    #[arg(
+        value_enum,
+        required_unless_present = "clear",
+        conflicts_with = "clear"
+    )]
+    pub position: Option<Position>,
     /// The reference mod
-    pub other_mod_id: u64,
+    #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+    pub other_mod_id: Option<u64>,
+    /// Forget this mod's manual placement, letting collections order it again
+    #[arg(short = 'c', long)]
+    pub clear: bool,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]

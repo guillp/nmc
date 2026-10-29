@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const LOCK_VERSION: u32 = 1;
+pub const LOCK_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockFile {
@@ -53,8 +53,9 @@ pub struct LockedFile {
     pub category: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// BLAKE3 checksum of the archive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha256: Option<String>,
+    pub blake3: Option<String>,
     /// Path to the downloaded archive, relative to the project root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<String>,
@@ -107,7 +108,7 @@ mod tests {
                     version: Some("1.2".into()),
                     category: Some("MAIN".into()),
                     size: Some(1024),
-                    sha256: Some("abc".into()),
+                    blake3: Some("abc".into()),
                     archive: Some(".nmc/downloads/10/mod.zip".into()),
                     url: None,
                 }],

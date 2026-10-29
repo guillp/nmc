@@ -121,6 +121,7 @@ fn add_mod(project: &mut Project, id: u64, name: Option<String>, file_ids: Vec<u
             name,
             version: None,
             direct: true,
+            ordered: false,
             collections: Vec::new(),
             file_ids,
             collection_files: BTreeMap::new(),
@@ -144,6 +145,77 @@ pub fn print_removed(removed: &[(u64, Option<String>)]) {
             None => println!("  removed mod {id}"),
         }
     }
+}
+
+/// Reorder the manifest so the mods a collection contributes follow the
+/// collection's own order.
+///
+/// The collection's mods keep the set of positions they already occupy and are
+/// only rearranged among themselves, so mods from other collections and direct
+/// mods are never displaced. A mod the user placed by hand with `nmc order`
+/// (`ordered`) is left exactly where it is; the caller reports the resulting
+/// disagreement with the collection's order.
+///
+/// This is what makes `nmc add <collection>` and `nmc update` reproduce the
+/// collection author's intended load order: mods later in the collection are
+/// extracted later and therefore win file conflicts.
+pub(crate) fn reorder_collection_mods(mods: &mut Vec<ModEntry>, ordered_ids: &[u64]) {
+    let wanted: HashSet<u64> = ordered_ids.iter().copied().collect();
+    // The positions the collection's mods currently occupy, in manifest order.
+    let placed: Vec<(usize, u64)> = mods
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| wanted.contains(&entry.id))
+        .map(|(index, entry)| (index, entry.id))
+        .collect();
+    if placed.is_empty() {
+        return;
+    }
+
+    // Pull the contributed mods out, leaving every other mod in its slot.
+    let mut entries: Vec<Option<ModEntry>> = mods.drain(..).map(Some).collect();
+    let mut taken: BTreeMap<u64, ModEntry> = BTreeMap::new();
+    for (index, _) in &placed {
+        let entry = entries[*index]
+            .take()
+            .expect("a contributed slot holds an entry");
+        taken.insert(entry.id, entry);
+    }
+
+    // Hand-placed mods keep their slot; the rest are laid out in collection
+    // order into the remaining slots.
+    let locked: HashSet<u64> = ordered_ids
+        .iter()
+        .copied()
+        .filter(|id| taken.get(id).is_some_and(|entry| entry.ordered))
+        .collect();
+    let free_slots: Vec<usize> = placed
+        .iter()
+        .filter(|(_, id)| !locked.contains(id))
+        .map(|(index, _)| *index)
+        .collect();
+    let mut seen = HashSet::new();
+    let unlocked_order: Vec<u64> = ordered_ids
+        .iter()
+        .copied()
+        .filter(|id| !locked.contains(id) && taken.contains_key(id) && seen.insert(*id))
+        .collect();
+
+    for (id, index) in unlocked_order.iter().zip(&free_slots) {
+        let entry = taken.remove(id).expect("a contributed mod is present");
+        entries[*index] = Some(entry);
+    }
+    // Hand-placed mods go back to the slot they already held.
+    for (index, id) in &placed {
+        if let Some(entry) = taken.remove(id) {
+            entries[*index] = Some(entry);
+        }
+    }
+
+    *mods = entries
+        .into_iter()
+        .map(|entry| entry.expect("every slot is filled"))
+        .collect();
 }
 
 /// Sync a resolved collection into the manifest, returning what it contributes
@@ -177,6 +249,7 @@ pub fn sync_collection(
             slug: slug.to_string(),
             revision: manifest.revision,
             name: manifest.name.clone(),
+            mod_order: Vec::new(),
         }),
     }
 
@@ -235,6 +308,7 @@ pub fn sync_collection(
                 name: name.clone(),
                 version: None,
                 direct: false,
+                ordered: false,
                 collections: vec![slug.to_string()],
                 file_ids: Vec::new(),
                 collection_files,
@@ -243,6 +317,16 @@ pub fn sync_collection(
     }
 
     let wanted_ids: Vec<u64> = wanted.iter().map(|(id, _, _)| *id).collect();
+    // Remember the collection's own mod order so `nmc order` can warn when a
+    // manual placement disagrees with it.
+    if let Some(collection) = project
+        .manifest
+        .collections
+        .iter_mut()
+        .find(|collection| collection.slug == slug)
+    {
+        collection.mod_order = wanted_ids.clone();
+    }
     // Mods that only came from this collection and are no longer in it.
     let removed: Vec<(u64, Option<String>)> = project
         .manifest
@@ -275,6 +359,17 @@ pub fn sync_collection(
             entry.collection_files.remove(slug);
         }
     }
+    // Reproduce the collection's own mod order, both on `add` and on `update`.
+    // Mods the user placed by hand with `nmc order` stay where they are, so the
+    // result can still disagree with the collection; report that.
+    reorder_collection_mods(&mut project.manifest.mods, &wanted_ids);
+    if project.manifest.order_conflicts(&wanted_ids) {
+        let name = manifest.name.as_deref().unwrap_or(slug);
+        eprintln!(
+            "warning: keeping the `nmc order` placement of some mods in collection `{name}`, \
+             which disagree with the order the collection defines"
+        );
+    }
 
     let mut distinct: Vec<u64> = wanted.iter().map(|(id, _, _)| *id).collect();
     distinct.sort_unstable();
@@ -298,6 +393,7 @@ mod tests {
             name: Some(name.into()),
             version: None,
             direct,
+            ordered: false,
             collections: collections.iter().map(|c| c.to_string()).collect(),
             file_ids: vec![],
             collection_files: BTreeMap::new(),
@@ -319,6 +415,7 @@ mod tests {
                     slug: "abc".into(),
                     revision: 1,
                     name: None,
+                    mod_order: Vec::new(),
                 }],
                 mods: vec![
                     mod_entry(1, "Keep", false, &["abc"]),
@@ -433,5 +530,105 @@ mod tests {
         let entry = project.manifest.find_mod(1).unwrap();
         assert_eq!(entry.collection_files.get("abc"), Some(&vec![11]));
         assert_eq!(entry.effective_file_ids(), vec![11]);
+    }
+
+    #[test]
+    fn sync_respects_collection_order() {
+        let mut project = project();
+        // The collection lists its mods as 5, 1, 3 (5 and 1 already exist, 3
+        // does too). The manifest order must follow the collection.
+        let outcome = sync_collection(
+            &mut project,
+            &collection(&[(5, "Shared"), (1, "Keep"), (3, "Direct")]),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(outcome.mods, 3);
+        let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
+        // The collection's mods (5, 1, 3) end up in collection order while the
+        // unrelated mod from `other` (4) keeps its own slot.
+        assert_eq!(ids, vec![5, 1, 4, 3]);
+    }
+
+    #[test]
+    fn sync_places_new_mods_in_collection_order() {
+        let mut project = project();
+        // Mods 6 and 7 are new and must land between the existing collection
+        // mods, not at the end of the manifest.
+        let outcome = sync_collection(
+            &mut project,
+            &collection(&[
+                (1, "Keep"),
+                (6, "Six"),
+                (5, "Shared"),
+                (7, "Seven"),
+                (3, "Direct"),
+            ]),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(outcome.mods, 5);
+        let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
+        // The new mods (6, 7) slot into their collection positions, and the
+        // unrelated mod (4) keeps its slot.
+        assert_eq!(ids, vec![1, 6, 4, 5, 7, 3]);
+    }
+
+    #[test]
+    fn sync_keeps_unrelated_mods_in_place() {
+        let mut project = project();
+        // A mod from another collection sits before this collection's mods; it
+        // keeps its slot while they are reordered among themselves.
+        project.manifest.mods = vec![
+            mod_entry(4, "Other", false, &["other"]),
+            mod_entry(1, "Keep", false, &["abc"]),
+            mod_entry(5, "Shared", false, &["abc", "other"]),
+        ];
+
+        sync_collection(
+            &mut project,
+            &collection(&[(5, "Shared"), (1, "Keep")]),
+            false,
+        )
+        .unwrap();
+
+        let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec![4, 5, 1]);
+    }
+
+    #[test]
+    fn sync_records_the_collection_order() {
+        let mut project = project();
+        sync_collection(
+            &mut project,
+            &collection(&[(5, "Shared"), (1, "Keep"), (3, "Direct")]),
+            false,
+        )
+        .unwrap();
+
+        let collection = project.manifest.find_collection("abc").unwrap();
+        assert_eq!(collection.mod_order, vec![5, 1, 3]);
+    }
+
+    #[test]
+    fn sync_keeps_manually_ordered_mods() {
+        let mut project = project();
+        // The user placed mod 1 by hand, so the collection's order is not
+        // applied to it: the manifest keeps mod 1 first.
+        project.manifest.find_mod_mut(1).unwrap().ordered = true;
+
+        sync_collection(
+            &mut project,
+            &collection(&[(5, "Shared"), (1, "Keep")]),
+            false,
+        )
+        .unwrap();
+
+        let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec![1, 3, 4, 5]);
+        // The disagreement is real, so it would be reported.
+        assert!(project.manifest.order_conflicts(&[5, 1]));
     }
 }

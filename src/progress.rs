@@ -165,8 +165,56 @@ impl Collecting {
     }
 }
 
+/// A single-line, byte-based progress view for a phase that streams whole files
+/// (hashing archives).
+///
+/// Unlike [`Collecting`], which counts items and so can look finished while one
+/// large item is still running, this tracks the bytes processed: a single
+/// multi-gigabyte archive keeps the bar moving.
+pub struct Hashing {
+    bar: ProgressBar,
+}
+
+impl Hashing {
+    /// `label` is the leading text (e.g. `Hashing archives`); `total` the total
+    /// number of bytes to process.
+    pub fn new(label: &str, total: u64) -> Self {
+        let bar = if !enabled() || total == 0 {
+            ProgressBar::hidden()
+        } else {
+            let bar = ProgressBar::new(total);
+            bar.set_style(
+                ProgressStyle::with_template(&hashing_template(label))
+                    .unwrap_or_else(|_| ProgressStyle::default_bar()),
+            );
+            bar.enable_steady_tick(Duration::from_millis(120));
+            bar
+        };
+        Self { bar }
+    }
+
+    /// Name the file currently being hashed.
+    pub fn set_current(&self, label: &str) {
+        self.bar.set_message(truncate(label));
+    }
+
+    /// Report bytes processed.
+    pub fn advance(&self, bytes: u64) {
+        self.bar.inc(bytes);
+    }
+
+    /// Clear the progress view.
+    pub fn finish(&self) {
+        self.bar.finish_and_clear();
+    }
+}
+
 fn collecting_template(label: &str) -> String {
     format!("{label} {{spinner}} {{msg}}")
+}
+
+fn hashing_template(label: &str) -> String {
+    format!("{label} [{{bar:35}}] {{bytes}}/{{total_bytes}} ({{bytes_per_sec}}, {{eta}}) · {{msg}}")
 }
 
 fn files_label(done: u64, total: u64) -> String {
@@ -178,13 +226,22 @@ fn resolving_label(started: u64, total: u64, current: &str) -> String {
 }
 
 fn truncate(label: &str) -> String {
-    const MAX: usize = 48;
+    const MAX: usize = 72;
     if label.chars().count() <= MAX {
         label.to_string()
     } else {
         let head: String = label.chars().take(MAX - 1).collect();
         format!("{head}…")
     }
+}
+
+/// Label for a hashing progress tick: the mod, the archive being hashed and its
+/// size, so a long hashing phase names what it is currently working on.
+pub fn hashing_label(mod_name: &str, file_name: &str, size: Option<u64>) -> String {
+    let size = size
+        .map(crate::util::human_size)
+        .unwrap_or_else(|| "unknown size".to_string());
+    format!("{mod_name} · {file_name} · {size}")
 }
 
 #[cfg(test)]
@@ -198,10 +255,22 @@ mod tests {
 
     #[test]
     fn long_labels_are_truncated() {
-        let long = "a".repeat(60);
+        let long = "a".repeat(100);
         let out = truncate(&long);
-        assert_eq!(out.chars().count(), 48);
+        assert_eq!(out.chars().count(), 72);
         assert!(out.ends_with('…'));
+    }
+
+    #[test]
+    fn hashing_label_names_the_mod_file_and_size() {
+        assert_eq!(
+            hashing_label("My Mod", "mod.zip", Some(1024)),
+            "My Mod · mod.zip · 1.0 KiB"
+        );
+        assert_eq!(
+            hashing_label("My Mod", "mod.zip", None),
+            "My Mod · mod.zip · unknown size"
+        );
     }
 
     #[test]
@@ -217,6 +286,11 @@ mod tests {
     #[test]
     fn collecting_template_is_valid() {
         assert!(ProgressStyle::with_template(&collecting_template("Resolving mods")).is_ok());
+    }
+
+    #[test]
+    fn hashing_template_is_valid() {
+        assert!(ProgressStyle::with_template(&hashing_template("Hashing archives")).is_ok());
     }
 
     #[test]

@@ -1,69 +1,53 @@
 //! Small shared helpers: hashing, prompting, formatting, atomic writes.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use sha2::{Digest, Sha256};
 
-/// Compute the SHA-256 checksum of a file.
+/// Compute the BLAKE3 checksum of a file.
 pub fn hash_file(path: &Path) -> Result<String> {
-    let mut sha = Sha256::new();
-    let mut file = std::fs::File::open(path)
-        .with_context(|| format!("failed to open {} for hashing", path.display()))?;
-    let mut buf = [0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        sha.update(&buf[..n]);
-    }
-    Ok(hex::encode(sha.finalize()))
+    hash_file_with(path, |_| {})
 }
 
-/// Run `f` over `items` on a pool of worker threads, returning the results in
-/// input order. Falls back to a sequential run when there is nothing to gain.
-pub fn parallel_map<T, R, F>(items: &[T], f: F) -> Result<Vec<R>>
-where
-    T: Sync,
-    R: Send,
-    F: Fn(&T) -> Result<R> + Sync,
-{
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
+/// Like [`hash_file`], but calls `on_bytes` with the size of each block as it is
+/// hashed, so a caller can show progress while a large file is processed.
+///
+/// The file is memory-mapped and hashed in large blocks with BLAKE3's parallel
+/// implementation. That spreads a single large archive over the whole worker
+/// pool — both the hashing and the page faults — instead of pinning it to one
+/// core, which is what made the biggest archives dominate the tail of a run.
+pub fn hash_file_with(path: &Path, mut on_bytes: impl FnMut(u64)) -> Result<String> {
+    // Large enough for BLAKE3 to parallelise a block, small enough to keep the
+    // progress bar moving.
+    const BLOCK: usize = 16 * 1024 * 1024;
+
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("failed to open {} for hashing", path.display()))?;
+    let mut hasher = blake3::Hasher::new();
+    if file.metadata()?.len() == 0 {
+        // `Mmap::map` rejects empty files.
+        return Ok(hasher.finalize().to_hex().to_string());
+    }
+    // SAFETY: the mapping is read-only, and an archive is written once when
+    // downloaded and only ever read afterwards, so it cannot change under us.
+    let mmap = unsafe { memmap2::Mmap::map(&file) }
+        .with_context(|| format!("failed to map {} for hashing", path.display()))?;
+    for block in mmap.chunks(BLOCK) {
+        hasher.update_rayon(block);
+        on_bytes(block.len() as u64);
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// How many threads to hash with: half the available cores (at least one), so a
+/// long run leaves the machine responsive.
+pub fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| (n.get() / 2).max(1))
         .unwrap_or(1)
-        .min(items.len());
-    if workers <= 1 {
-        return items.iter().map(f).collect();
-    }
-
-    let chunk_size = items.len().div_ceil(workers);
-    let chunks: Vec<Result<Vec<R>>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(chunk_size)
-            .map(|chunk| {
-                let f = &f;
-                scope.spawn(move || chunk.iter().map(f).collect::<Result<Vec<R>>>())
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("a worker thread panicked")))
-            })
-            .collect()
-    });
-
-    let mut results = Vec::with_capacity(items.len());
-    for chunk in chunks {
-        results.extend(chunk?);
-    }
-    Ok(results)
 }
 
 /// Seconds since the Unix epoch (0 if the clock is before the epoch).
@@ -305,23 +289,36 @@ mod tests {
     }
 
     #[test]
-    fn parallel_map_preserves_order() {
-        let items: Vec<u32> = (0..100).collect();
-        let out = parallel_map(&items, |n| Ok(n * 2)).unwrap();
-        assert_eq!(out, items.iter().map(|n| n * 2).collect::<Vec<_>>());
+    fn hash_file_matches_blake3() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blob");
+        let data = vec![7u8; 3 * 1024 * 1024];
+        std::fs::write(&path, &data).unwrap();
+
+        let expected = blake3::hash(&data).to_hex().to_string();
+        assert_eq!(hash_file(&path).unwrap(), expected);
+
+        // Progress is reported for every byte, and the digest is unchanged.
+        let mut seen = 0u64;
+        let hashed = hash_file_with(&path, |bytes| seen += bytes).unwrap();
+        assert_eq!(hashed, expected);
+        assert_eq!(seen, data.len() as u64);
+
+        // An empty file hashes to the empty-input digest.
+        let empty = dir.path().join("empty");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(
+            hash_file(&empty).unwrap(),
+            blake3::hash(b"").to_hex().to_string()
+        );
     }
 
     #[test]
-    fn parallel_map_propagates_errors() {
-        let items: Vec<u32> = (0..10).collect();
-        let out = parallel_map(&items, |n| {
-            if *n == 5 {
-                anyhow::bail!("boom")
-            } else {
-                Ok(*n)
-            }
-        });
-        assert!(out.is_err());
+    fn worker_count_is_half_the_cores() {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        assert_eq!(worker_count(), (cores / 2).max(1));
     }
 
     #[test]

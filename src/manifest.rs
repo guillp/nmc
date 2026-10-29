@@ -78,6 +78,11 @@ pub struct CollectionRef {
     pub revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The collection's mod ids in the collection's own order, as of the last
+    /// sync. `nmc order` uses it to warn when a manual placement disagrees with
+    /// the order the collection defines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mod_order: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +95,10 @@ pub struct ModEntry {
     /// True when the user added this mod explicitly (rather than via a collection).
     #[serde(default, skip_serializing_if = "is_false")]
     pub direct: bool,
+    /// Set when the user positioned this mod with `nmc order`. A collection sync
+    /// never reorders a mod carrying this flag; the manual order wins instead.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ordered: bool,
     /// Slugs of the collections that include this mod.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<String>,
@@ -130,6 +139,37 @@ impl Manifest {
 
     pub fn find_collection(&self, slug: &str) -> Option<&CollectionRef> {
         self.collections.iter().find(|c| c.slug == slug)
+    }
+
+    /// Whether the manifest's current order of `ids` (restricted to those that
+    /// are present) disagrees with the order they are listed in `ids`.
+    pub fn order_conflicts(&self, ids: &[u64]) -> bool {
+        let mut previous: Option<usize> = None;
+        for id in ids {
+            let Some(index) = self.mods.iter().position(|entry| entry.id == *id) else {
+                continue;
+            };
+            if previous.is_some_and(|previous| index < previous) {
+                return true;
+            }
+            previous = Some(index);
+        }
+        false
+    }
+
+    /// Collections that include `mod_id` and whose intended order the manifest
+    /// no longer matches.
+    pub fn conflicting_collections(&self, mod_id: u64) -> Vec<&CollectionRef> {
+        let Some(entry) = self.find_mod(mod_id) else {
+            return Vec::new();
+        };
+        entry
+            .collections
+            .iter()
+            .filter_map(|slug| self.find_collection(slug))
+            .filter(|collection| !collection.mod_order.is_empty())
+            .filter(|collection| self.order_conflicts(&collection.mod_order))
+            .collect()
     }
 
     pub fn is_excluded(&self, id: u64) -> bool {
@@ -193,6 +233,7 @@ mod tests {
                 slug: "abc".into(),
                 revision: 3,
                 name: Some("My Collection".into()),
+                mod_order: vec![2],
             }],
             mods: vec![
                 ModEntry {
@@ -200,6 +241,7 @@ mod tests {
                     name: Some("A".into()),
                     version: None,
                     direct: true,
+                    ordered: false,
                     collections: vec![],
                     file_ids: vec![],
                     collection_files: BTreeMap::new(),
@@ -209,6 +251,7 @@ mod tests {
                     name: Some("B".into()),
                     version: None,
                     direct: false,
+                    ordered: false,
                     collections: vec!["abc".into()],
                     file_ids: vec![],
                     collection_files: BTreeMap::from([("abc".to_string(), vec![42])]),
@@ -230,6 +273,22 @@ mod tests {
         assert!(!parsed.mods[1].direct);
         assert_eq!(parsed.project.excluded_mods, vec![7]);
         assert_eq!(parsed.collections[0].revision, 3);
+        assert_eq!(parsed.collections[0].mod_order, vec![2]);
+    }
+
+    #[test]
+    fn round_trips_ordered_with_collection_files() {
+        // `ordered` (a bare key) must be emitted before `collection_files` (a
+        // sub-table), otherwise the manifest would not parse back.
+        let mut manifest = sample();
+        manifest.find_mod_mut(2).unwrap().ordered = true;
+
+        let text = toml::to_string_pretty(&manifest).unwrap();
+        let parsed: Manifest = toml::from_str(&text).unwrap();
+
+        let entry = parsed.find_mod(2).unwrap();
+        assert!(entry.ordered);
+        assert_eq!(entry.collection_files.get("abc"), Some(&vec![42]));
     }
 
     #[test]
@@ -239,6 +298,7 @@ mod tests {
             name: None,
             version: None,
             direct: true,
+            ordered: false,
             collections: vec!["a".into(), "b".into()],
             file_ids: vec![1, 2],
             collection_files: BTreeMap::from([
@@ -281,6 +341,52 @@ file_ids = [20]
         let m2 = manifest.find_mod(2).unwrap();
         assert_eq!(m2.file_ids, vec![20]);
         assert!(m2.collection_files.is_empty());
+    }
+
+    #[test]
+    fn order_conflicts_detects_disagreements() {
+        // `sample()` lists mod 1 then mod 2.
+        let manifest = sample();
+        assert!(!manifest.order_conflicts(&[1, 2]));
+        assert!(manifest.order_conflicts(&[2, 1]));
+        // Ids that are not present are ignored.
+        assert!(!manifest.order_conflicts(&[99]));
+        assert!(!manifest.order_conflicts(&[99, 1, 2]));
+        assert!(manifest.order_conflicts(&[2, 99, 1]));
+    }
+
+    #[test]
+    fn conflicting_collections_reports_only_disagreeing_ones() {
+        let text = r#"
+[project]
+name = "x"
+game = "g"
+
+[[collections]]
+slug = "abc"
+revision = 1
+mod_order = [2, 1]
+
+[[mods]]
+id = 1
+collections = ["abc"]
+
+[[mods]]
+id = 2
+collections = ["abc"]
+"#;
+        let mut manifest: Manifest = toml::from_str(text).unwrap();
+        // The manifest lists [1, 2] while `abc` wants [2, 1]: both conflict.
+        assert_eq!(manifest.conflicting_collections(1).len(), 1);
+        assert_eq!(manifest.conflicting_collections(2)[0].slug, "abc");
+
+        // Put the manifest in the collection's order: no conflict.
+        manifest.mods.reverse();
+        assert!(manifest.conflicting_collections(1).is_empty());
+        assert!(manifest.conflicting_collections(2).is_empty());
+
+        // A mod in no collection reports nothing.
+        assert!(manifest.conflicting_collections(99).is_empty());
     }
 
     #[test]

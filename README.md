@@ -55,8 +55,7 @@ which take precedence over the config file.
 
 The API only hands out download links to premium members.
 If you are not premium, provide your <https://www.nexusmods.com> session cookie
-and nmc will fall back to obtaining "slow" download links using the same method
-used by the Web UI.
+and nmc will fall back to obtaining "slow" download links using the same method used by the Web UI.
 
 ```sh
 nmc config set-cookie 'nexusmods_session=…; cf_clearance=…'
@@ -108,7 +107,7 @@ nmc extract     # extract into the target directory, in load order
 | `nmc clean`                         | Remove cached downloads that no longer match the project (`--dry-run` to preview).                                                                                                                  |
 | `nmc show`                          | Show the current mods in load order. Mod and collection names are clickable (OSC 8 links to their NexusMods pages). `--optional`/`--files` list files, `--json` dumps the manifest.                 |
 | `nmc files <id>`                    | List the files contained in a mod's downloaded archives. `--strip-levels N` and `--ignore <glob>` (repeatable, cumulative) write per-file extraction options to `nmc.toml`; `--clear` removes them. |
-| `nmc order <id> before\|after <id>` | Change the load order of a mod.                                                                                                                                                                     |
+| `nmc order <id> before\|after <id>` | Change the load order of a mod. `nmc order <id> --clear` forgets a manual placement so collections order it again.                                                                                  |
 | `nmc update`                        | Move collections to their latest revision and refresh mods. `--check` only reports.                                                                                                                 |
 | `nmc download`                      | Download every archive the project needs, smallest files first.                                                                                                                                     |
 | `nmc lock`                          | Resolve the project and write `nmc.lock` (versions, files, checksums, conflicts).                                                                                                                   |
@@ -118,6 +117,16 @@ nmc extract     # extract into the target directory, in load order
 Every command accepts `-C, --project <PATH>` to point at a project directory other than the current
 one (defaults to `.`).
 Discovery walks up from that path looking for `nmc.toml`, so a subdirectory works too.
+
+### Mod Order
+
+Mods are extracted in load order, so the last one wins file conflicts.
+The mods a collection contributes follow the order the collection defines;
+`nmc add` and `nmc update` reproduce that order and keep it across revisions.
+`nmc order` records a manual placement that collection updates then respect.
+When a manual placement disagrees with a collection's order,
+`nmc order` and the next collection sync warn about it,
+and `nmc order <id> --clear` gives the mod back to collection-managed ordering.
 
 Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics to stderr.
 Downloads show a two-level progress view
@@ -144,10 +153,13 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
   mods pulled in by a collection list the collection in `collections`,
   and the file ids that collection pinned are recorded per mod under `collection_files`
   (so a collection update can prune exactly its own pins).
+  A mod positioned by hand with `nmc order` is marked `ordered`,
+  and each collection records its own mod order under `mod_order` so `nmc order` can warn
+  when a manual placement disagrees with it.
   Mods you removed that a collection would otherwise re-add are listed under `excluded_mods` in the
   `[project]` table.
 - **`nmc.lock`** — the resolved, reproducible state: exact mod versions,
-  the archive files for each mod with their SHA-256 checksums,
+  the archive files for each mod with their BLAKE3 checksums,
   and every file conflict with the mods involved and the winner.
 - **`.nmc/`** — local cache of downloaded archives (kept out of version control).
 
@@ -168,10 +180,9 @@ ignore = ["docs/*"]     # skip these paths (globs, matched after stripping)
 ```
 
 - `ignore` patterns support `*` (any run of characters, including `/`) and `?` (one character).
-The options apply to both extraction and conflict detection.
-
+  The options apply to both extraction and conflict detection.
 - `[project] ignore_files` is applied to every archive on top of each file's own `ignore`
-(e.g. BG3 archives ship an `info.json` in every mod).
+  (e.g. BG3 archives ship an `info.json` in every mod).
 - use `*info.json` to match that name at any depth;
 - a bare `info.json` matches it only at the archive root, after `strip_levels` is applied.
 
