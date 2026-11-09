@@ -1,4 +1,8 @@
 //! `nmc download` — download every archive the project needs.
+//!
+//! When a lock file exists it is the only input needed: it lists every archive
+//! to fetch, so this command works without `nmc.toml`. Without a lock the
+//! manifest is resolved against the API instead.
 
 use std::path::Path;
 
@@ -6,26 +10,49 @@ use anyhow::Result;
 
 use crate::cli::DownloadArgs;
 use crate::commands::nexus_client;
+use crate::lockfile::LockFile;
 use crate::nexus::NexusClient;
 use crate::progress::{Collecting, Downloads};
-use crate::project::Project;
+use crate::project::{LockedProject, Project};
 use crate::resolve::{self, ResolvedFile};
 use crate::util;
 
 pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
+    // Prefer the lock file: it is all that is needed to download, so a checkout
+    // that ships only `nmc.lock` works.
+    if let Some(locked) = LockedProject::try_load_at(project_path)? {
+        let client = nexus_client()?;
+        let downloads_dir = locked.downloads_dir();
+        // Check download credentials up front (when there is anything to
+        // download) rather than failing once per file. The lock lets us check
+        // the cache without any network calls, so a fully-cached project needs
+        // no credentials.
+        if has_pending_work(&locked.lock, &downloads_dir, args.force) {
+            client.ensure_can_download()?;
+        }
+        let targets = collect_from_lock(&locked.lock);
+        return execute(args, &client, &locked.lock.game, &downloads_dir, targets);
+    }
+
+    // No lock: resolve the manifest against the API.
     let project = Project::load_at(project_path)?;
     let client = nexus_client()?;
     let game = project.manifest.project.game.clone();
-
-    // Check download credentials up front (when there is anything to
-    // download) rather than resolving the whole mod list and then failing
-    // once per file. A lock file lets us check the cache without any network
-    // calls, so a fully-cached project needs no credentials.
-    if has_pending_work(&project, args.force) {
+    if !project.manifest.mods.is_empty() {
         client.ensure_can_download()?;
     }
+    let targets = collect_from_manifest(&project, &client, &game)?;
+    execute(args, &client, &game, &project.downloads_dir(), targets)
+}
 
-    let mut targets = collect_targets(&project, &client, &game)?;
+/// Download a planned batch, showing progress and reporting what was skipped.
+fn execute(
+    args: DownloadArgs,
+    client: &NexusClient,
+    game: &str,
+    downloads_dir: &Path,
+    mut targets: Targets,
+) -> Result<()> {
     sort_smallest_first(&mut targets.files);
     let skipped = &targets.skipped;
 
@@ -51,13 +78,12 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     }
 
     let files = &targets.files;
-    let downloads_dir = project.downloads_dir();
     // Files already on disk (and not being re-downloaded) are excluded from the
     // progress totals: counting them would inflate the percentage and the
     // speed. They are still listed in `--no-progress` details mode.
     let cached: Vec<bool> = files
         .iter()
-        .map(|(mod_id, file)| is_cached(&downloads_dir, *mod_id, file, args.force))
+        .map(|(mod_id, file)| is_cached(downloads_dir, *mod_id, file, args.force))
         .collect();
     let already_present = cached.iter().filter(|cached| **cached).count();
     let files_total = (files.len() - already_present) as u64;
@@ -79,8 +105,8 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     for ((mod_id, file), cached) in files.iter().zip(&cached) {
         let dir = downloads_dir.join(mod_id.to_string());
         let path = resolve::download_file(
-            &client,
-            &game,
+            client,
+            game,
             *mod_id,
             file,
             &dir,
@@ -126,27 +152,18 @@ fn is_cached(downloads_dir: &Path, mod_id: u64, file: &ResolvedFile, force: bool
     !force && resolve::archive_path(&downloads_dir.join(mod_id.to_string()), file).exists()
 }
 
-/// Whether the project has files that still need downloading.
+/// Whether the locked project has files that still need downloading.
 ///
-/// With a lock file this is exact and needs no network: a file is pending when
-/// its archive is missing from the cache (or when `force` asks for a
-/// re-download). Without a lock the archives can only be located after
-/// resolving the manifest, so we assume there is work and let the caller fail
-/// fast.
-fn has_pending_work(project: &Project, force: bool) -> bool {
-    match &project.lock {
-        Some(lock) => {
-            let downloads_dir = project.downloads_dir();
-            lock.mods.iter().any(|locked_mod| {
-                let dir = downloads_dir.join(locked_mod.id.to_string());
-                locked_mod
-                    .files
-                    .iter()
-                    .any(|file| force || !dir.join(&file.file_name).exists())
-            })
-        }
-        None => !project.manifest.mods.is_empty(),
-    }
+/// This is exact and needs no network: a file is pending when its archive is
+/// missing from the cache (or when `force` asks for a re-download).
+fn has_pending_work(lock: &LockFile, downloads_dir: &Path, force: bool) -> bool {
+    lock.mods.iter().any(|locked_mod| {
+        let dir = downloads_dir.join(locked_mod.id.to_string());
+        locked_mod
+            .files
+            .iter()
+            .any(|file| force || !dir.join(&file.file_name).exists())
+    })
 }
 
 /// Order a download batch smallest-first: small files finish quickly, so the
@@ -169,36 +186,36 @@ struct Targets {
     skipped: Vec<SkippedMod>,
 }
 
-/// Determine which files to download. When a lock file exists it is used, so
-/// the download matches the locked state; otherwise the manifest is resolved.
+/// The files to download, taken straight from the lock file.
+fn collect_from_lock(lock: &LockFile) -> Targets {
+    let mut files = Vec::new();
+    for locked_mod in &lock.mods {
+        for file in &locked_mod.files {
+            files.push((
+                locked_mod.id,
+                ResolvedFile {
+                    file_id: file.file_id,
+                    name: file.name.clone(),
+                    file_name: file.file_name.clone(),
+                    version: file.version.clone(),
+                    category: file.category.clone(),
+                    size: file.size,
+                    url: file.url.clone(),
+                },
+            ));
+        }
+    }
+    Targets {
+        files,
+        skipped: Vec::new(),
+    }
+}
+
+/// Resolve the manifest into a download batch.
 ///
 /// Mods that fail to resolve (for example because they were deleted from
 /// NexusMods) are skipped rather than aborting the whole batch.
-fn collect_targets(project: &Project, client: &NexusClient, game: &str) -> Result<Targets> {
-    if let Some(lock) = &project.lock {
-        let mut files = Vec::new();
-        for locked_mod in &lock.mods {
-            for file in &locked_mod.files {
-                files.push((
-                    locked_mod.id,
-                    ResolvedFile {
-                        file_id: file.file_id,
-                        name: file.name.clone(),
-                        file_name: file.file_name.clone(),
-                        version: file.version.clone(),
-                        category: file.category.clone(),
-                        size: file.size,
-                        url: file.url.clone(),
-                    },
-                ));
-            }
-        }
-        return Ok(Targets {
-            files,
-            skipped: Vec::new(),
-        });
-    }
-
+fn collect_from_manifest(project: &Project, client: &NexusClient, game: &str) -> Result<Targets> {
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let progress = Collecting::new("Resolving mods", project.manifest.mods.len() as u64);
@@ -228,6 +245,8 @@ fn collect_targets(project: &Project, client: &NexusClient, game: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lockfile::{LOCK_VERSION, LockedFile, LockedMod};
+    use crate::manifest::FileOptions;
 
     fn file(file_id: u64, size: Option<u64>) -> (u64, ResolvedFile) {
         (
@@ -268,48 +287,32 @@ mod tests {
         assert_eq!(ids(&files), vec![1, 2, 3]);
     }
 
-    fn project_with_locked_file(root: std::path::PathBuf, file_name: &str) -> Project {
-        use crate::lockfile::{LockFile, LockedFile, LockedMod};
-        use crate::manifest::{Manifest, ProjectInfo};
-        Project {
-            root,
-            manifest: Manifest {
-                project: ProjectInfo {
-                    name: "t".into(),
-                    game: "g".into(),
-                    target: None,
-                    excluded_mods: Vec::new(),
-                    ignore_files: Vec::new(),
-                },
+    fn lock_with_file(file_name: &str) -> LockFile {
+        LockFile {
+            version: LOCK_VERSION,
+            generated_at: 0,
+            game: "g".into(),
+            target: None,
+            collections: Vec::new(),
+            mods: vec![LockedMod {
+                id: 125,
+                name: "m".into(),
+                version: None,
                 collections: Vec::new(),
-                mods: Vec::new(),
-                files: std::collections::BTreeMap::new(),
-            },
-            lock: Some(LockFile {
-                version: 1,
-                generated_at: 0,
-                game: "g".into(),
-                target: None,
-                collections: Vec::new(),
-                mods: vec![LockedMod {
-                    id: 125,
-                    name: "m".into(),
+                files: vec![LockedFile {
+                    file_id: 1,
+                    name: "f".into(),
+                    file_name: file_name.into(),
                     version: None,
-                    collections: Vec::new(),
-                    files: vec![LockedFile {
-                        file_id: 1,
-                        name: "f".into(),
-                        file_name: file_name.into(),
-                        version: None,
-                        category: None,
-                        size: None,
-                        blake3: None,
-                        archive: None,
-                        url: None,
-                    }],
+                    category: None,
+                    size: None,
+                    blake3: None,
+                    archive: None,
+                    url: None,
+                    options: FileOptions::default(),
                 }],
-                conflicts: Vec::new(),
-            }),
+            }],
+            conflicts: Vec::new(),
         }
     }
 
@@ -318,14 +321,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let downloads = dir.path().join(".nmc/downloads/125");
         std::fs::create_dir_all(&downloads).unwrap();
-        let project = project_with_locked_file(dir.path().to_path_buf(), "x.zip");
+        let downloads_dir = dir.path().join(".nmc/downloads");
+        let lock = lock_with_file("x.zip");
 
         // Missing archive -> work to do.
-        assert!(has_pending_work(&project, false));
+        assert!(has_pending_work(&lock, &downloads_dir, false));
         // Present archive -> nothing to download, so no credentials needed.
         std::fs::write(downloads.join("x.zip"), b"x").unwrap();
-        assert!(!has_pending_work(&project, false));
+        assert!(!has_pending_work(&lock, &downloads_dir, false));
         // `--force` re-downloads everything.
-        assert!(has_pending_work(&project, true));
+        assert!(has_pending_work(&lock, &downloads_dir, true));
+    }
+
+    #[test]
+    fn lock_targets_are_collected_without_the_manifest() {
+        let lock = lock_with_file("x.zip");
+        let targets = collect_from_lock(&lock);
+        assert_eq!(targets.files.len(), 1);
+        assert_eq!(targets.files[0].0, 125);
+        assert_eq!(targets.files[0].1.file_name, "x.zip");
+        assert!(targets.skipped.is_empty());
     }
 }

@@ -14,6 +14,11 @@ pub enum Error {
     )]
     ProjectNotFound { manifest: String, start: String },
 
+    #[error(
+        "no lock file found (looked for {lock} in {start} and its parents); run `nmc lock` to create one"
+    )]
+    LockNotFound { lock: String, start: String },
+
     #[error("{method} {url} failed with HTTP {status}: {message}")]
     Api {
         method: &'static str,

@@ -52,6 +52,13 @@ pub struct FileOptions {
     pub ignore: Vec<String>,
 }
 
+impl FileOptions {
+    /// Whether every option is at its default, so it can be omitted from output.
+    pub fn is_default(&self) -> bool {
+        self.strip_levels == 0 && self.add_level.is_none() && self.ignore.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectInfo {
     pub name: String,

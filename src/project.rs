@@ -116,3 +116,70 @@ impl Project {
             .replace('\\', "/")
     }
 }
+
+/// A project loaded from its lock file alone.
+///
+/// `nmc download` and `nmc extract` only need the lock, so they work in a
+/// checkout that ships `nmc.lock` but not `nmc.toml` (for example a build
+/// machine reproducing a locked state).
+pub struct LockedProject {
+    pub root: PathBuf,
+    pub lock: LockFile,
+}
+
+impl LockedProject {
+    /// Walk up from `start` looking for `nmc.lock`, returning its directory.
+    fn find_root(start: &Path) -> Result<Option<PathBuf>> {
+        let origin = std::path::absolute(start)
+            .with_context(|| format!("could not resolve {}", start.display()))?;
+        let mut dir = origin;
+        loop {
+            if dir.join(Project::LOCK).is_file() {
+                crate::vlog!("lock file root: {}", dir.display());
+                return Ok(Some(dir));
+            }
+            if !dir.pop() {
+                return Ok(None);
+            }
+        }
+    }
+
+    /// Load the lock file rooted at `root`.
+    pub fn load(root: PathBuf) -> Result<Self> {
+        let lock_path = root.join(Project::LOCK);
+        let text = std::fs::read_to_string(&lock_path)
+            .with_context(|| format!("failed to read {}", lock_path.display()))?;
+        let lock = serde_json::from_str(&text)
+            .with_context(|| format!("failed to parse {}", lock_path.display()))?;
+        Ok(Self { root, lock })
+    }
+
+    /// Discover and load the lock file starting from `start`.
+    pub fn load_at(start: &Path) -> Result<Self> {
+        let root = Self::find_root(start)?.ok_or_else(|| Error::LockNotFound {
+            lock: Project::LOCK.to_string(),
+            start: start.display().to_string(),
+        })?;
+        Self::load(root)
+    }
+
+    /// Discover and load the lock file, or return `None` when there is none.
+    pub fn try_load_at(start: &Path) -> Result<Option<Self>> {
+        match Self::find_root(start)? {
+            Some(root) => Ok(Some(Self::load(root)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn downloads_dir(&self) -> PathBuf {
+        self.root.join(Project::CACHE_DIR).join("downloads")
+    }
+
+    /// Directory archives are extracted into, as recorded in the lock.
+    pub fn target_dir(&self) -> PathBuf {
+        match &self.lock.target {
+            Some(target) => util::resolve_path(&self.root, target),
+            None => self.root.join("mods"),
+        }
+    }
+}

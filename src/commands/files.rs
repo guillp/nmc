@@ -8,16 +8,18 @@ use anyhow::{Result, bail};
 
 use crate::archive;
 use crate::cli::FilesArgs;
+use crate::lockfile::Conflict;
 use crate::manifest::FileOptions;
+use crate::nexus::url;
 use crate::project::Project;
 use crate::util;
 
 pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
 
-    if args.all {
+    if args.all || args.conflicts {
         if args.mod_id.is_some() {
-            bail!("--all lists every mod; do not pass a mod id");
+            bail!("--all/--conflicts list every mod; do not pass a mod id");
         }
         if args.clear
             || args.strip_levels.is_some()
@@ -25,8 +27,11 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
             || !args.ignore.is_empty()
         {
             bail!(
-                "--all cannot be combined with --clear/--strip-levels/--add-level/--ignore, which apply to one file"
+                "--all/--conflicts cannot be combined with --clear/--strip-levels/--add-level/--ignore, which apply to one file"
             );
+        }
+        if args.conflicts {
+            return list_conflicts(&project);
         }
         return list_all(&project, args.folders);
     }
@@ -51,22 +56,12 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
         );
     }
 
-    let name = project
-        .lock
-        .as_ref()
-        .and_then(|lock| lock.find_mod(mod_id))
-        .map(|locked| locked.name.clone())
-        .or_else(|| {
-            project
-                .manifest
-                .find_mod(mod_id)
-                .and_then(|entry| entry.name.clone())
-        });
-
+    let game = project.manifest.project.game.clone();
     let mut out = String::new();
-    match &name {
+    match mod_name(&project, mod_id) {
         Some(name) => {
-            let _ = writeln!(out, "{mod_id} ({name})");
+            let link = util::hyperlink(&name, &url::mod_page(&game, mod_id));
+            let _ = writeln!(out, "{mod_id} ({link})");
         }
         None => {
             let _ = writeln!(out, "{mod_id}");
@@ -80,7 +75,11 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
         let _ = writeln!(out, "  {label}:");
         let options = project.manifest.effective_file_options(*file_id);
         let entries = archive::list(path, &options)?;
-        if args.folders {
+        if args.tree {
+            for line in render_file_tree(&entries).lines() {
+                let _ = writeln!(out, "    {line}");
+            }
+        } else if args.folders {
             let lines = render_tree(&folder_paths(&entries));
             if lines.is_empty() {
                 let _ = writeln!(out, "    (no folders)");
@@ -89,8 +88,8 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
                 let _ = writeln!(out, "    {line}");
             }
         } else {
-            for entry in entries {
-                let _ = writeln!(out, "    {entry}");
+            for entry in &entries {
+                let _ = writeln!(out, "    {}", util::style_path_separators(entry));
             }
         }
     }
@@ -131,11 +130,97 @@ fn list_all(project: &Project, folders: bool) -> Result<()> {
         rows.dedup();
     }
 
+    let game = &project.manifest.project.game;
     let mut out = String::new();
     for (path, mod_id) in &rows {
-        let _ = writeln!(out, "{path}  (mod {mod_id})");
+        let _ = writeln!(
+            out,
+            "{}  (mod {mod_id}{})",
+            util::style_path_separators(path),
+            mod_label(project, game, *mod_id)
+        );
     }
     util::page(&out)
+}
+
+/// List every path provided by more than one mod, with the mods that provide it
+/// and the one that wins (the last in load order).
+///
+/// Conflicts are recorded in the lock file, so this needs no archive access.
+fn list_conflicts(project: &Project) -> Result<()> {
+    let Some(lock) = &project.lock else {
+        bail!("no lock file found; run `nmc lock` first to detect conflicts");
+    };
+    let mut out = String::new();
+    let mut shown = 0;
+    for conflict in &lock.conflicts {
+        if let Some(line) = conflict_line(project, conflict) {
+            let _ = writeln!(out, "{line}");
+            shown += 1;
+        }
+    }
+    if shown == 0 {
+        println!("No file conflicts.");
+        return Ok(());
+    }
+    util::page(&out)
+}
+
+/// One line describing a conflict: the path, the mods that provide it, and the
+/// winner (the last in load order).
+///
+/// Returns `None` when fewer than two distinct mods provide the path, which can
+/// happen in a lock written before self-conflicts were filtered out.
+fn conflict_line(project: &Project, conflict: &Conflict) -> Option<String> {
+    let mut mods: Vec<u64> = Vec::new();
+    for id in &conflict.mods {
+        if mods.last() != Some(id) {
+            mods.push(*id);
+        }
+    }
+    if mods.len() < 2 {
+        return None;
+    }
+
+    let game = &project.manifest.project.game;
+    let providers: Vec<String> = mods
+        .iter()
+        .map(|id| format!("mod {id}{}", mod_label(project, game, *id)))
+        .collect();
+    let winner = format!(
+        "mod {}{}",
+        conflict.winner,
+        mod_label(project, game, conflict.winner)
+    );
+    Some(format!(
+        "{}  ({}; winner: {winner})",
+        util::style_path_separators(&conflict.path),
+        providers.join(", ")
+    ))
+}
+
+/// The display name of a mod: the locked name when available, else the
+/// manifest's.
+fn mod_name(project: &Project, mod_id: u64) -> Option<String> {
+    project
+        .lock
+        .as_ref()
+        .and_then(|lock| lock.find_mod(mod_id))
+        .map(|locked| locked.name.clone())
+        .or_else(|| {
+            project
+                .manifest
+                .find_mod(mod_id)
+                .and_then(|entry| entry.name.clone())
+        })
+}
+
+/// A ` name` suffix for a mod, hyperlinked to its page (empty when unnamed).
+fn mod_label(project: &Project, game: &str, mod_id: u64) -> String {
+    match mod_name(project, mod_id) {
+        Some(name) => format!(" {}", util::hyperlink(&name, &url::mod_page(game, mod_id))),
+        None => String::new(),
+    }
 }
 
 /// The distinct folders containing the given file entries, including every
@@ -171,6 +256,57 @@ fn render_tree(folders: &[String]) -> Vec<String> {
             format!("{}{name}", "  ".repeat(depth))
         })
         .collect()
+}
+
+/// Render file paths as a tree, folders and files together, with box-drawing
+/// glyphs. Entries are sorted naturally so `file2` precedes `file10`.
+fn render_file_tree(entries: &[String]) -> String {
+    let mut sorted: Vec<&String> = entries.iter().collect();
+    sorted.sort_by(|a, b| util::natural_cmp(a, b));
+
+    let mut root = TreeNode::default();
+    for entry in sorted {
+        let parts: Vec<&str> = entry.split('/').collect();
+        root.insert(&parts);
+    }
+
+    let mut out = String::new();
+    for child in root.trees() {
+        let _ = write!(out, "{child}");
+    }
+    out
+}
+
+/// A node in the path trie used to render the file tree.
+#[derive(Default)]
+struct TreeNode {
+    /// Children in insertion order, which is naturally sorted because entries
+    /// are inserted in that order.
+    children: Vec<(String, TreeNode)>,
+}
+
+impl TreeNode {
+    fn insert(&mut self, parts: &[&str]) {
+        let Some((head, rest)) = parts.split_first() else {
+            return;
+        };
+        let index = match self.children.iter().position(|(name, _)| name == head) {
+            Some(index) => index,
+            None => {
+                self.children.push((head.to_string(), TreeNode::default()));
+                self.children.len() - 1
+            }
+        };
+        self.children[index].1.insert(rest);
+    }
+
+    /// Convert this node's children into renderable trees.
+    fn trees(&self) -> Vec<termtree::Tree<String>> {
+        self.children
+            .iter()
+            .map(|(name, child)| termtree::Tree::new(name.clone()).with_leaves(child.trees()))
+            .collect()
+    }
 }
 
 /// Write the extraction options requested on the command line into the
@@ -390,5 +526,61 @@ mod tests {
                 "Shared".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn conflict_line_lists_providers_and_winner() {
+        use crate::lockfile::{Conflict, LOCK_VERSION, LockFile};
+
+        let mut project = empty_project(PathBuf::from("/tmp"));
+        project.lock = Some(LockFile {
+            version: LOCK_VERSION,
+            generated_at: 0,
+            game: "g".into(),
+            target: None,
+            collections: Vec::new(),
+            mods: Vec::new(),
+            conflicts: vec![Conflict {
+                path: "Data/x.esp".into(),
+                mods: vec![1, 2],
+                winner: 2,
+            }],
+        });
+        let conflict = &project.lock.as_ref().unwrap().conflicts[0];
+        // The path is styled for a terminal, so build the expectation through
+        // the same helper to stay independent of whether stdout is a TTY.
+        let expected = format!(
+            "{}  (mod 1, mod 2; winner: mod 2)",
+            util::style_path_separators("Data/x.esp")
+        );
+        assert_eq!(
+            conflict_line(&project, conflict).as_deref(),
+            Some(expected.as_str())
+        );
+    }
+
+    #[test]
+    fn conflict_line_ignores_a_self_conflict() {
+        use crate::lockfile::Conflict;
+
+        let project = empty_project(PathBuf::from("/tmp"));
+        let conflict = Conflict {
+            path: "Data/x.esp".into(),
+            mods: vec![7, 7],
+            winner: 7,
+        };
+        assert_eq!(conflict_line(&project, &conflict), None);
+    }
+
+    #[test]
+    fn render_file_tree_nests_and_sorts_naturally() {
+        let entries = vec![
+            "Data/file10.esp".to_string(),
+            "Data/file2.esp".to_string(),
+            "Data/Sub/a.esp".to_string(),
+            "readme.md".to_string(),
+        ];
+        let expected = "Data\n├── file2.esp\n├── file10.esp\n└── Sub\n    └── a.esp\nreadme.md\n";
+        assert_eq!(render_file_tree(&entries), expected);
     }
 }

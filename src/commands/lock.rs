@@ -104,6 +104,8 @@ pub fn build_lock(
                 blake3: None,
                 archive: None,
                 url: file.url.clone(),
+                // Recorded so `nmc extract` can run from the lock alone.
+                options: project.manifest.effective_file_options(file.file_id),
             };
             if download {
                 let dir = project.downloads_dir().join(resolved.id.to_string());
@@ -117,8 +119,7 @@ pub fn build_lock(
                     }
                 })?);
                 locked.archive = Some(project.relative(&path));
-                let options = project.manifest.effective_file_options(file.file_id);
-                contents.push((resolved.id, archive::list(&path, &options)?));
+                contents.push((resolved.id, archive::list(&path, &locked.options)?));
             }
             files.push(locked);
         }

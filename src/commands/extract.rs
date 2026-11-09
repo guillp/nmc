@@ -1,21 +1,34 @@
 //! `nmc extract` — extract downloaded archives into the target directory.
+//!
+//! Extraction is driven entirely by the lock file: it records every archive,
+//! its path, and how to extract it, so this command works without `nmc.toml`.
 
 use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 
 use crate::archive;
 use crate::cli::ExtractArgs;
+use crate::lockfile::LOCK_VERSION;
 use crate::progress::Collecting;
-use crate::project::Project;
+use crate::project::{LockedProject, Project};
 use crate::util;
 
 pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
-    let project = Project::load_at(project_path)?;
-    let lock = project
-        .lock
-        .as_ref()
-        .ok_or_else(|| anyhow!("no lock file found; run `nmc lock` first"))?;
+    let project = LockedProject::load_at(project_path)?;
+    let lock = &project.lock;
+
+    // Extraction options live in the lock; a lock written before they were
+    // recorded would extract with defaults, so warn rather than do it silently.
+    if lock.version < LOCK_VERSION {
+        eprintln!(
+            "warning: {} is out of date (lock v{} < v{}); extraction options may be missing. \
+             Run `nmc lock` to refresh it.",
+            project.root.join(Project::LOCK).display(),
+            lock.version,
+            LOCK_VERSION
+        );
+    }
 
     let target = match &args.target {
         Some(target) => util::resolve_path(&project.root, target),
@@ -46,8 +59,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
             progress.tick(&file.file_name);
-            let options = project.manifest.effective_file_options(file.file_id);
-            archive::extract(&path, &target, &options)?;
+            archive::extract(&path, &target, &file.options)?;
             extracted += 1;
         }
     }

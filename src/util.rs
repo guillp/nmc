@@ -223,6 +223,33 @@ fn osc8(text: &str, url: &str) -> String {
     format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
 }
 
+/// Whether ANSI styling should be emitted: stdout is a terminal, `TERM` is not
+/// `dumb`, and `NO_COLOR` is unset.
+fn color_enabled() -> bool {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() || std::env::var_os("NO_COLOR").is_some() {
+        return false;
+    }
+    std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
+}
+
+/// Render a `/`-separated path with its folder separators in bold blue.
+///
+/// When styling is disabled (not a terminal, `NO_COLOR`, `TERM=dumb`) the plain
+/// path is returned so the output stays clean for pipes and logs.
+pub fn style_path_separators(path: &str) -> String {
+    if color_enabled() {
+        styled_separators(path)
+    } else {
+        path.to_string()
+    }
+}
+
+/// The raw styled form (kept separate so it can be unit-tested).
+fn styled_separators(path: &str) -> String {
+    path.replace('/', "\x1b[1;34m/\x1b[0m")
+}
+
 static PAGER: AtomicBool = AtomicBool::new(true);
 
 /// Enable or disable paging long output (``--no-pager``).
@@ -384,5 +411,14 @@ mod tests {
             osc8("name", "https://example.com/x"),
             "\x1b]8;;https://example.com/x\x1b\\name\x1b]8;;\x1b\\"
         );
+    }
+
+    #[test]
+    fn styles_folder_separators() {
+        assert_eq!(
+            styled_separators("Data/Sub/a.esp"),
+            "Data\x1b[1;34m/\x1b[0mSub\x1b[1;34m/\x1b[0ma.esp"
+        );
+        assert_eq!(styled_separators("a.esp"), "a.esp");
     }
 }

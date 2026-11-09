@@ -148,6 +148,12 @@ pub struct FilesArgs {
     /// Show only the folder hierarchy, not the individual files
     #[arg(short = 'd', long)]
     pub folders: bool,
+    /// Show the files as a tree (folders and files together)
+    #[arg(short = 't', long, conflicts_with_all = ["all", "folders", "conflicts"])]
+    pub tree: bool,
+    /// Show only the files that conflict between mods (implies --all)
+    #[arg(short = 'x', long, conflicts_with_all = ["folders", "tree"])]
+    pub conflicts: bool,
     /// File id to configure (required when the mod has several files)
     #[arg(short = 'f', long)]
     pub file: Option<u64>,

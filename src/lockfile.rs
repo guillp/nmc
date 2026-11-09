@@ -5,7 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const LOCK_VERSION: u32 = 2;
+use crate::manifest::FileOptions;
+
+pub const LOCK_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockFile {
@@ -61,6 +63,10 @@ pub struct LockedFile {
     pub archive: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// How to extract this archive. Recorded here so `nmc extract` needs only
+    /// the lock file, not the manifest.
+    #[serde(default, skip_serializing_if = "FileOptions::is_default")]
+    pub options: FileOptions,
 }
 
 /// A file provided by more than one mod.
@@ -111,6 +117,7 @@ mod tests {
                     blake3: Some("abc".into()),
                     archive: Some(".nmc/downloads/10/mod.zip".into()),
                     url: None,
+                    options: FileOptions::default(),
                 }],
             }],
             conflicts: vec![Conflict {
@@ -124,5 +131,30 @@ mod tests {
         assert_eq!(parsed.mods[0].files[0].file_id, 99);
         assert_eq!(parsed.conflicts[0].winner, 11);
         assert_eq!(parsed.version, LOCK_VERSION);
+    }
+
+    #[test]
+    fn records_extraction_options() {
+        let file = LockedFile {
+            file_id: 1,
+            name: "Main".into(),
+            file_name: "mod.zip".into(),
+            version: None,
+            category: None,
+            size: None,
+            blake3: None,
+            archive: None,
+            url: None,
+            options: FileOptions {
+                strip_levels: 1,
+                add_level: Some("Data".into()),
+                ignore: vec!["docs/*".into()],
+            },
+        };
+        let text = serde_json::to_string(&file).unwrap();
+        let parsed: LockedFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.options.strip_levels, 1);
+        assert_eq!(parsed.options.add_level.as_deref(), Some("Data"));
+        assert_eq!(parsed.options.ignore, vec!["docs/*"]);
     }
 }
