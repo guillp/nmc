@@ -98,18 +98,18 @@ pub fn human_size(bytes: u64) -> String {
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
 
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
+    let mut ai = a.char_indices().peekable();
+    let mut bi = b.char_indices().peekable();
     loop {
         match (ai.peek().copied(), bi.peek().copied()) {
             (None, None) => return a.cmp(b),
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
-            (Some(ca), Some(cb)) => {
+            (Some((ia, ca)), Some((ib, cb))) => {
                 if ca.is_ascii_digit() && cb.is_ascii_digit() {
-                    let na = take_digits(&mut ai);
-                    let nb = take_digits(&mut bi);
-                    match compare_numeric(&na, &nb) {
+                    let na = take_digits(a, ia, &mut ai);
+                    let nb = take_digits(b, ib, &mut bi);
+                    match compare_numeric(na, nb) {
                         Ordering::Equal => continue,
                         other => return other,
                     }
@@ -126,18 +126,22 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Consume and return the leading run of ASCII digits.
-fn take_digits(iter: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-    let mut digits = String::new();
-    while let Some(&c) = iter.peek() {
+/// Consume and return the leading run of ASCII digits as a slice of `text`.
+fn take_digits<'a>(
+    text: &'a str,
+    start: usize,
+    iter: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+) -> &'a str {
+    let mut end = start;
+    while let Some(&(index, c)) = iter.peek() {
         if c.is_ascii_digit() {
-            digits.push(c);
+            end = index + c.len_utf8();
             iter.next();
         } else {
             break;
         }
     }
-    digits
+    &text[start..end]
 }
 
 /// Compare two digit strings by numeric value, then by original length so a
