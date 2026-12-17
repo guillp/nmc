@@ -20,7 +20,7 @@ use crate::util;
 pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     // Prefer the lock file: it is all that is needed to download, so a checkout
     // that ships only `nmc.lock` works.
-    if let Some(locked) = LockedProject::try_load_at(project_path)? {
+    if let Some(mut locked) = LockedProject::try_load_at(project_path)? {
         let client = nexus_client()?;
         let downloads_dir = locked.downloads_dir();
         // Check download credentials up front (when there is anything to
@@ -31,7 +31,13 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
             client.ensure_can_download()?;
         }
         let targets = collect_from_lock(&locked.lock);
-        return execute(args, &client, &locked.lock.game, &downloads_dir, targets);
+        let force = args.force;
+        execute(&args, &client, &locked.lock.game, &downloads_dir, targets)?;
+        if update_lock_from_cache(&mut locked, force)? {
+            let text = serde_json::to_string_pretty(&locked.lock)?;
+            util::atomic_write(&locked.root.join(Project::LOCK), text.as_bytes())?;
+        }
+        return Ok(());
     }
 
     // No lock: resolve the manifest against the API.
@@ -42,12 +48,45 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
         client.ensure_can_download()?;
     }
     let targets = collect_from_manifest(&project, &client, &game)?;
-    execute(args, &client, &game, &project.downloads_dir(), targets)
+    execute(&args, &client, &game, &project.downloads_dir(), targets)
+}
+
+/// Record archive paths and checksums for files that are now on disk, so a
+/// lock written without downloading becomes complete after `nmc download`.
+fn update_lock_from_cache(locked: &mut LockedProject, force: bool) -> Result<bool> {
+    let downloads = locked.downloads_dir();
+    let mut changed = false;
+    for locked_mod in &mut locked.lock.mods {
+        let mod_id = locked_mod.id;
+        for file in &mut locked_mod.files {
+            let path = downloads.join(mod_id.to_string()).join(&file.file_name);
+            if !path.is_file() {
+                continue;
+            }
+            let archive = path
+                .strip_prefix(&locked.root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if file.archive.as_deref() != Some(archive.as_str()) {
+                file.archive = Some(archive);
+                changed = true;
+            }
+            if file.blake3.is_none() || force {
+                let hash = util::hash_file(&path)?;
+                if file.blake3.as_deref() != Some(hash.as_str()) {
+                    file.blake3 = Some(hash);
+                    changed = true;
+                }
+            }
+        }
+    }
+    Ok(changed)
 }
 
 /// Download a planned batch, showing progress and reporting what was skipped.
 fn execute(
-    args: DownloadArgs,
+    args: &DownloadArgs,
     client: &NexusClient,
     game: &str,
     downloads_dir: &Path,
@@ -342,6 +381,26 @@ mod tests {
         assert!(!has_pending_work(&lock, &downloads_dir, false));
         // `--force` re-downloads everything.
         assert!(has_pending_work(&lock, &downloads_dir, true));
+    }
+
+    #[test]
+    fn downloading_from_a_lock_records_archive_and_checksum() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("x.zip"), b"x").unwrap();
+        let mut locked = LockedProject {
+            root: dir.path().to_path_buf(),
+            lock: lock_with_file("x.zip"),
+        };
+
+        assert!(update_lock_from_cache(&mut locked, false).unwrap());
+        let file = &locked.lock.mods[0].files[0];
+        assert_eq!(file.archive.as_deref(), Some(".nmc/downloads/125/x.zip"));
+        let expected = blake3::hash(b"x").to_hex().to_string();
+        assert_eq!(file.blake3.as_deref(), Some(expected.as_str()));
+        // A second pass has nothing left to change.
+        assert!(!update_lock_from_cache(&mut locked, false).unwrap());
     }
 
     #[test]
