@@ -42,6 +42,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
 
     // Preflight every input before creating or replacing the target.
     let mut archives: Vec<(&LockedFile, PathBuf)> = Vec::new();
+    let mut warned_missing_checksum = false;
     for locked_mod in &lock.mods {
         for file in &locked_mod.files {
             let Some(archive_rel) = &file.archive else {
@@ -60,15 +61,32 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             } else {
                 path
             };
-            if !args.no_verify
-                && let Some(expected) = &file.blake3
-            {
-                let actual = util::hash_file(&path)?;
-                if &actual != expected {
-                    bail!(
-                        "archive {} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
-                        path.display()
-                    );
+            if !args.no_verify {
+                match file.blake3.as_deref() {
+                    Some(expected) => {
+                        let actual = util::hash_file(&path)?;
+                        if actual != expected {
+                            bail!(
+                                "archive {} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
+                                path.display()
+                            );
+                        }
+                    }
+                    None if lock.version >= LOCK_VERSION => {
+                        bail!(
+                            "mod {} file {} has no BLAKE3 checksum; run `nmc download` or pass `--no-verify` to skip verification",
+                            locked_mod.id,
+                            file.file_id
+                        );
+                    }
+                    None => {
+                        if !warned_missing_checksum {
+                            eprintln!(
+                                "warning: legacy lock has missing checksums; verification is incomplete. Run `nmc download` or `nmc lock` to refresh it"
+                            );
+                            warned_missing_checksum = true;
+                        }
+                    }
                 }
             }
             archives.push((file, path));
@@ -329,6 +347,32 @@ mod tests {
             clean,
             no_verify: false,
         }
+    }
+
+    #[test]
+    fn current_lock_requires_a_checksum_unless_verification_is_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(dir.path(), &[("good.zip", &good)]);
+        let lock_path = dir.path().join(Project::LOCK);
+        let mut lock: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&lock_path).unwrap()).unwrap();
+        lock["mods"][0]["files"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("blake3");
+        std::fs::write(&lock_path, serde_json::to_string(&lock).unwrap()).unwrap();
+
+        assert!(run(extract_args(false), dir.path()).is_err());
+        assert!(!dir.path().join("mods").exists());
+
+        let mut args = extract_args(false);
+        args.no_verify = true;
+        run(args, dir.path()).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("mods/new.txt")).unwrap(),
+            b"new"
+        );
     }
 
     #[test]

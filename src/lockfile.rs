@@ -87,8 +87,14 @@ impl LockFile {
         self.mods.iter().find(|m| m.id == id)
     }
 
-    /// Validate all filesystem paths before a lock is used for I/O.
+    /// Validate the version, checksums, and filesystem paths before lock I/O.
     pub fn validate(&self) -> Result<()> {
+        if self.version > LOCK_VERSION {
+            bail!(
+                "unsupported lock file version {} (maximum supported version is {LOCK_VERSION})",
+                self.version
+            );
+        }
         for locked_mod in &self.mods {
             for file in &locked_mod.files {
                 util::validate_file_name(&file.file_name).with_context(|| {
@@ -97,6 +103,18 @@ impl LockFile {
                         locked_mod.id, file.file_id
                     )
                 })?;
+                if let Some(checksum) = &file.blake3
+                    && (checksum.len() != 64
+                        || !checksum
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+                {
+                    bail!(
+                        "invalid BLAKE3 checksum for mod {} file {}",
+                        locked_mod.id,
+                        file.file_id
+                    );
+                }
                 if let Some(archive) = &file.archive {
                     let actual = util::validate_relative_path(archive).with_context(|| {
                         format!(
@@ -121,6 +139,22 @@ impl LockFile {
             }
         }
         Ok(())
+    }
+
+    /// Whether two locks describe the same ordered archives and extraction options.
+    pub fn same_resolution(&self, other: &Self) -> bool {
+        self.game == other.game
+            && self.target == other.target
+            && self.mods.len() == other.mods.len()
+            && self.mods.iter().zip(&other.mods).all(|(left, right)| {
+                left.id == right.id
+                    && left.files.len() == right.files.len()
+                    && left.files.iter().zip(&right.files).all(|(left, right)| {
+                        left.file_id == right.file_id
+                            && left.file_name == right.file_name
+                            && left.options == right.options
+                    })
+            })
     }
 }
 
@@ -170,7 +204,7 @@ mod tests {
                     version: Some("1.2".into()),
                     category: Some("MAIN".into()),
                     size: Some(1024),
-                    blake3: Some("abc".into()),
+                    blake3: Some("a".repeat(64)),
                     archive: Some(".nmc/downloads/10/99-mod.zip".into()),
                     options: FileOptions::default(),
                 }],
@@ -240,6 +274,61 @@ mod tests {
                 .validate()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn rejects_future_versions_and_invalid_checksums() {
+        let mut lock = serde_json::from_value::<LockFile>(serde_json::json!({
+            "version": LOCK_VERSION,
+            "generated_at": 0,
+            "game": "g",
+            "mods": [{
+                "id": 125,
+                "name": "mod",
+                "files": [{
+                    "file_id": 1,
+                    "name": "file",
+                    "file_name": "x.zip",
+                    "blake3": "abc"
+                }]
+            }]
+        }))
+        .unwrap();
+        assert!(lock.validate().is_err());
+
+        lock.mods[0].files[0].blake3 = Some("a".repeat(64));
+        assert!(lock.validate().is_ok());
+        lock.version = LOCK_VERSION + 1;
+        assert!(lock.validate().is_err());
+    }
+
+    #[test]
+    fn resolution_comparison_includes_order_files_and_options() {
+        let lock = serde_json::from_value::<LockFile>(serde_json::json!({
+            "version": LOCK_VERSION,
+            "generated_at": 0,
+            "game": "g",
+            "mods": [
+                {"id": 1, "name": "one", "files": []},
+                {"id": 2, "name": "two", "files": [{
+                    "file_id": 10,
+                    "name": "file",
+                    "file_name": "x.zip"
+                }]}
+            ]
+        }))
+        .unwrap();
+        let mut changed = lock.clone();
+        assert!(lock.same_resolution(&changed));
+
+        changed.mods.swap(0, 1);
+        assert!(!lock.same_resolution(&changed));
+        changed = lock.clone();
+        changed.mods[1].files[0].file_id = 11;
+        assert!(!lock.same_resolution(&changed));
+        changed = lock.clone();
+        changed.mods[1].files[0].options.strip_levels = 1;
+        assert!(!lock.same_resolution(&changed));
     }
 
     #[test]

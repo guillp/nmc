@@ -233,6 +233,11 @@ Mods are extracted in load order, so when two mods ship the same path the later 
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
   Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update`
   can advance to a newer default; explicit file selections stay pinned.
+- Current lockfiles require a BLAKE3 checksum for every extracted archive.
+  A lock created with `lock --no-download` may therefore require `nmc download`
+  before extraction; `--no-verify` is the explicit bypass. Offline conflict data
+  is reused only for an identical resolution and is always accompanied by an
+  incomplete-information warning.
 - Extraction preflights every archive and checksum, then works in a sibling
   staging directory so a failure leaves the existing target untouched. Without
   `--clean`, existing target contents are copied into staging first; ensure there

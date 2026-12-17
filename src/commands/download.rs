@@ -34,6 +34,7 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
         let force = args.force;
         execute(&args, &client, &locked.lock.game, &downloads_dir, targets)?;
         if update_lock_from_cache(&mut locked, &downloads_dir, force)? {
+            locked.lock.validate()?;
             let text = serde_json::to_string_pretty(&locked.lock)?;
             util::atomic_write(&locked.root.join(Project::LOCK), text.as_bytes())?;
         }

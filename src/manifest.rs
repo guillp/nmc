@@ -39,7 +39,7 @@ pub struct Manifest {
 }
 
 /// How to extract a specific archive.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileOptions {
     /// Leading path components to drop, so a wrapping folder is not extracted.
     #[serde(default, skip_serializing_if = "is_zero")]

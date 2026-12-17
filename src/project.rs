@@ -149,6 +149,7 @@ impl Project {
     }
 
     pub fn save_lock(&self, lock: &LockFile) -> Result<()> {
+        lock.validate()?;
         let text = serde_json::to_string_pretty(lock)?;
         util::atomic_write(&self.lock_path(), text.as_bytes())
     }

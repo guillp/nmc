@@ -157,33 +157,30 @@ pub fn build_lock(
         })
         .collect();
 
-    // Without downloading we cannot recompute conflicts; keep the previous
-    // ones for mods that are still present rather than wiping them.
-    let conflicts = if download {
-        conflict::detect(&contents)
-    } else {
-        let present: std::collections::HashSet<u64> =
-            locked_mods.iter().map(|locked| locked.id).collect();
-        old_lock
-            .map(|lock| {
-                lock.conflicts
-                    .iter()
-                    .filter(|conflict| conflict.mods.iter().all(|id| present.contains(id)))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-
-    Ok(LockFile {
+    let mut new_lock = LockFile {
         version: LOCK_VERSION,
         generated_at: util::now_epoch(),
         game,
         target: project.manifest.project.target.clone(),
         collections,
         mods: locked_mods,
-        conflicts,
-    })
+        conflicts: Vec::new(),
+    };
+    if download {
+        new_lock.conflicts = conflict::detect(&contents);
+    } else {
+        // Offline conflict data is reusable only for an identical resolution.
+        if let Some(old_lock) = old_lock
+            && old_lock.same_resolution(&new_lock)
+        {
+            new_lock.conflicts = old_lock.conflicts.clone();
+        }
+        eprintln!(
+            "warning: conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts"
+        );
+    }
+
+    Ok(new_lock)
 }
 
 /// The on-disk size of an archive, falling back to the size the API reported.
@@ -257,4 +254,57 @@ fn download_archives(
     }
     progress.finish();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lockfile::Conflict;
+    use crate::manifest::Manifest;
+
+    fn resolved_mod(id: u64, file_id: u64) -> ResolvedMod {
+        ResolvedMod {
+            id,
+            name: format!("mod {id}"),
+            version: None,
+            collections: Vec::new(),
+            files: vec![ResolvedFile {
+                file_id,
+                name: format!("file {file_id}"),
+                file_name: format!("{file_id}.zip"),
+                version: None,
+                category: None,
+                size: None,
+                blake3: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn offline_conflicts_require_the_same_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest: Manifest =
+            toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
+        let mut project = Project {
+            root: dir.path().to_path_buf(),
+            manifest,
+            lock: None,
+        };
+        let client = NexusClient::new(None, None).unwrap();
+        let forward = vec![resolved_mod(1, 10), resolved_mod(2, 20)];
+        let mut old = build_lock(&project, &client, &forward, false).unwrap();
+        old.conflicts.push(Conflict {
+            path: "Data/shared.esp".into(),
+            mods: vec![1, 2],
+            winner: 2,
+        });
+        project.lock = Some(old);
+
+        let reused = build_lock(&project, &client, &forward, false).unwrap();
+        assert_eq!(reused.conflicts.len(), 1);
+
+        let reversed = vec![resolved_mod(2, 20), resolved_mod(1, 10)];
+        let rebuilt = build_lock(&project, &client, &reversed, false).unwrap();
+        assert!(rebuilt.conflicts.is_empty());
+    }
 }
