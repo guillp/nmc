@@ -3,6 +3,7 @@
 //! their checksums, and the file conflicts between mods together with the
 //! resolution order.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -108,8 +109,20 @@ impl LockFile {
         {
             bail!("invalid manifest digest in lock file");
         }
+        let mut seen_mods = HashSet::new();
         for locked_mod in &self.mods {
+            if !seen_mods.insert(locked_mod.id) {
+                bail!("duplicate mod id {} in lock file", locked_mod.id);
+            }
+            let mut seen_files = HashSet::new();
             for file in &locked_mod.files {
+                if !seen_files.insert(file.file_id) {
+                    bail!(
+                        "duplicate file id {} for mod {} in lock file",
+                        file.file_id,
+                        locked_mod.id
+                    );
+                }
                 util::validate_file_name(&file.file_name).with_context(|| {
                     format!(
                         "invalid file name for mod {} file {}",
@@ -149,6 +162,21 @@ impl LockFile {
                         );
                     }
                 }
+            }
+        }
+        for conflict in &self.conflicts {
+            util::validate_relative_path(&conflict.path).with_context(|| {
+                format!("invalid conflict path `{}` in lock file", conflict.path)
+            })?;
+            if conflict.mods.is_empty() {
+                bail!("conflict for `{}` has no mods", conflict.path);
+            }
+            if !conflict.mods.contains(&conflict.winner) {
+                bail!(
+                    "conflict for `{}` has winner {} not among its mods",
+                    conflict.path,
+                    conflict.winner
+                );
             }
         }
         Ok(())
@@ -327,6 +355,54 @@ mod tests {
         .unwrap();
         assert!(lock.validate().is_err());
         lock.game = "game".into();
+        assert!(lock.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_duplicate_mods_files_and_invalid_conflicts() {
+        let mut lock: LockFile = serde_json::from_value(serde_json::json!({
+            "version": LOCK_VERSION,
+            "generated_at": 0,
+            "game": "g",
+            "mods": [
+                {"id": 1, "name": "a", "files": [{"file_id": 1, "name": "f", "file_name": "x.zip"}]},
+                {"id": 1, "name": "b", "files": []}
+            ]
+        }))
+        .unwrap();
+        assert!(lock.validate().is_err());
+
+        lock.mods[1].id = 2;
+        lock.mods[0].files.push(LockedFile {
+            file_id: 1,
+            name: "f".into(),
+            file_name: "y.zip".into(),
+            version: None,
+            category: None,
+            size: None,
+            blake3: None,
+            archive: None,
+            options: Default::default(),
+        });
+        assert!(lock.validate().is_err());
+
+        lock.mods[0].files.truncate(1);
+        lock.conflicts.push(Conflict {
+            path: "../escape".into(),
+            mods: vec![1, 2],
+            winner: 2,
+        });
+        assert!(lock.validate().is_err());
+
+        lock.conflicts[0].path = "Data/x.esp".into();
+        lock.conflicts[0].winner = 3;
+        assert!(lock.validate().is_err());
+
+        lock.conflicts[0].winner = 2;
+        lock.conflicts[0].mods.clear();
+        assert!(lock.validate().is_err());
+
+        lock.conflicts[0].mods = vec![1, 2];
         assert!(lock.validate().is_ok());
     }
 
