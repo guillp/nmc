@@ -637,25 +637,22 @@ impl NexusClient {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = dest.with_extension("part");
-        let mut written = 0u64;
-        {
-            let mut file = std::fs::File::create(&tmp)
-                .with_context(|| format!("failed to create {}", tmp.display()))?;
-            let mut buf = [0u8; 64 * 1024];
-            loop {
-                let n = response.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                std::io::Write::write_all(&mut file, &buf[..n])?;
-                written += n as u64;
-                if let Some(progress) = progress {
-                    progress.advance(n as u64);
-                }
+        // A unique sibling temp file avoids colliding with another download of
+        // a file with the same stem (e.g. `foo.zip` and `foo.rar`).
+        let tmp = dest.with_file_name(format!(
+            "{}.{}.part",
+            dest.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "download".to_string()),
+            std::process::id()
+        ));
+        let written = match write_body(&mut response, &tmp, progress) {
+            Ok(written) => written,
+            Err(error) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error);
             }
-            file.sync_all().ok();
-        }
+        };
         if !encoded
             && let Some(expected) = expected_len
             && written != expected
@@ -666,10 +663,38 @@ impl NexusClient {
         if let Some(progress) = progress {
             progress.finish_file();
         }
-        std::fs::rename(&tmp, dest)
-            .with_context(|| format!("failed to move {} into place", dest.display()))?;
+        if let Err(error) = std::fs::rename(&tmp, dest) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error)
+                .with_context(|| format!("failed to move {} into place", dest.display()));
+        }
         Ok(())
     }
+}
+
+/// Stream `response` into `tmp`, returning the number of bytes written.
+fn write_body(
+    response: &mut reqwest::blocking::Response,
+    tmp: &Path,
+    progress: Option<&crate::progress::Downloads>,
+) -> Result<u64> {
+    let mut file = std::fs::File::create(tmp)
+        .with_context(|| format!("failed to create {}", tmp.display()))?;
+    let mut buf = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        let n = response.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut file, &buf[..n])?;
+        written += n as u64;
+        if let Some(progress) = progress {
+            progress.advance(n as u64);
+        }
+    }
+    file.sync_all().ok();
+    Ok(written)
 }
 
 /// Whether an API error means the API download links are unavailable to this
