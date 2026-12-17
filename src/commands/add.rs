@@ -1,6 +1,6 @@
 //! `nmc add` — add a mod or a collection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -271,12 +271,14 @@ pub fn sync_collection(
 
     // Group the collection's entries by mod: a mod may pin several files.
     let mut wanted: Vec<(u64, Option<String>, Vec<u64>)> = Vec::new();
+    let mut wanted_index: HashMap<u64, usize> = HashMap::new();
     for entry in &manifest.mods {
         if entry.optional && !include_optional {
             continue;
         }
-        match wanted.iter_mut().find(|(id, _, _)| *id == entry.mod_id) {
-            Some((_, name, file_ids)) => {
+        match wanted_index.get(&entry.mod_id) {
+            Some(&index) => {
+                let (_, name, file_ids) = &mut wanted[index];
                 if name.is_none() {
                     *name = entry.name.clone();
                 }
@@ -286,11 +288,14 @@ pub fn sync_collection(
                     file_ids.push(file_id);
                 }
             }
-            None => wanted.push((
-                entry.mod_id,
-                entry.name.clone(),
-                entry.file_id.into_iter().collect(),
-            )),
+            None => {
+                wanted_index.insert(entry.mod_id, wanted.len());
+                wanted.push((
+                    entry.mod_id,
+                    entry.name.clone(),
+                    entry.file_id.into_iter().collect(),
+                ));
+            }
         }
     }
 
@@ -333,6 +338,7 @@ pub fn sync_collection(
     }
 
     let wanted_ids: Vec<u64> = wanted.iter().map(|(id, _, _)| *id).collect();
+    let wanted_set: HashSet<u64> = wanted_ids.iter().copied().collect();
     // Remember the collection's own mod order so `nmc order` can warn when a
     // manual placement disagrees with it.
     if let Some(collection) = project
@@ -351,7 +357,7 @@ pub fn sync_collection(
         .filter(|entry| {
             entry.collections.iter().any(|c| c == slug)
                 && !entry.direct
-                && !wanted_ids.contains(&entry.id)
+                && !wanted_set.contains(&entry.id)
                 && !entry.collections.iter().any(|c| c != slug)
         })
         .map(|entry| (entry.id, entry.name.clone()))
@@ -363,14 +369,14 @@ pub fn sync_collection(
             return true;
         }
         entry.direct
-            || wanted_ids.contains(&entry.id)
+            || wanted_set.contains(&entry.id)
             || entry.collections.iter().any(|c| c != slug)
     });
     // Mods that left this collection lose the membership and its file pins.
     // They may still survive as a direct mod, or because another collection
     // includes them.
     for entry in &mut project.manifest.mods {
-        if !wanted_ids.contains(&entry.id) {
+        if !wanted_set.contains(&entry.id) {
             entry.collections.retain(|c| c != slug);
             entry.collection_files.remove(slug);
         }
