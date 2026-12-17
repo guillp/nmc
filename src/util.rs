@@ -383,18 +383,21 @@ pub fn page(text: &str) -> Result<()> {
         return print_direct(text);
     }
 
-    let pager = std::env::var("PAGER")
+    let configured = std::env::var("PAGER")
         .ok()
-        .filter(|pager| !pager.trim().is_empty())
-        .unwrap_or_else(|| "less -R -F -X".to_string());
+        .filter(|pager| !pager.trim().is_empty());
+    let (pager, required) = configured
+        .map(|pager| (pager, true))
+        .unwrap_or_else(|| ("less -R -F -X".to_string(), false));
 
-    if let Some(mut child) = spawn_pager(&pager)
-        && let Some(stdin) = child.stdin.take()
-    {
-        return finish_pager(child, stdin, text);
+    match spawn_pager(&pager) {
+        Ok(mut child) => {
+            let stdin = child.stdin.take().context("pager stdin is unavailable")?;
+            finish_pager(child, stdin, text)
+        }
+        Err(error) if required => Err(error).context("failed to start the configured pager"),
+        Err(_) => print_direct(text),
     }
-
-    print_direct(text)
 }
 
 fn finish_pager(
@@ -426,15 +429,15 @@ fn print_direct(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Start the configured pager, or `None` when it cannot be spawned.
-fn spawn_pager(pager: &str) -> Option<std::process::Child> {
+/// Start the configured pager.
+fn spawn_pager(pager: &str) -> Result<std::process::Child> {
     let args = split_command(pager);
-    let program = args.first()?;
+    let program = args.first().context("pager command is empty")?;
     std::process::Command::new(program)
         .args(&args[1..])
         .stdin(std::process::Stdio::piped())
         .spawn()
-        .ok()
+        .with_context(|| format!("failed to spawn pager `{program}`"))
 }
 
 /// Split a command line into arguments, honouring single and double quotes
@@ -625,6 +628,11 @@ mod tests {
         atomic_write_private(&path, b"x").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn missing_pager_spawn_is_an_error() {
+        assert!(spawn_pager("/definitely/missing/nmc-pager").is_err());
     }
 
     #[cfg(unix)]
