@@ -36,6 +36,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     };
 
     if args.clean && target.exists() {
+        ensure_safe_clean_target(&target, &project.root)?;
         std::fs::remove_dir_all(&target)?;
     }
     std::fs::create_dir_all(&target)?;
@@ -79,4 +80,43 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
         util::sanitize(&target.display().to_string())
     );
     Ok(())
+}
+
+/// Refuse to recursively delete a directory that is obviously not a mod target.
+fn ensure_safe_clean_target(target: &Path, project_root: &Path) -> Result<()> {
+    let target = std::path::absolute(target)?;
+    let project_root = std::path::absolute(project_root)?;
+    if target.parent().is_none() {
+        bail!("refusing to clean the filesystem root");
+    }
+    if let Some(home) = dirs::home_dir()
+        && target == home
+    {
+        bail!("refusing to clean the home directory");
+    }
+    if project_root.starts_with(&target) {
+        bail!(
+            "refusing to clean {}: it contains the project directory",
+            target.display()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_refuses_dangerous_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let target = project.join("mods");
+
+        assert!(ensure_safe_clean_target(&target, &project).is_ok());
+        assert!(ensure_safe_clean_target(&project, &project).is_err());
+        assert!(ensure_safe_clean_target(dir.path(), &project).is_err());
+        assert!(ensure_safe_clean_target(Path::new("/"), &project).is_err());
+    }
 }
