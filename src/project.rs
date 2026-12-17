@@ -43,6 +43,8 @@ fn read_manifest(root: &Path) -> Result<(Manifest, bool)> {
         .with_context(|| format!("failed to read {}", path.display()))?;
     let mut manifest: Manifest =
         toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))?;
+    util::validate_game_domain(&manifest.project.game)
+        .with_context(|| format!("invalid game domain in {}", path.display()))?;
     let migrated = manifest.migrate();
     Ok((manifest, migrated))
 }
@@ -359,6 +361,17 @@ file_ids = [10]
 
         assert!(project.lock_path().is_file());
         project.ensure_lock_current().unwrap();
+    }
+
+    #[test]
+    fn rejects_an_invalid_game_domain_in_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            "[project]\nname = \"t\"\ngame = \"../evil\"\n",
+        )
+        .unwrap();
+        assert!(Project::load_at(dir.path()).is_err());
     }
 
     #[test]

@@ -99,6 +99,7 @@ impl LockFile {
                 self.version
             );
         }
+        util::validate_game_domain(&self.game).context("invalid game domain in lock file")?;
         if let Some(digest) = &self.manifest_digest
             && (digest.len() != 64
                 || !digest
@@ -313,6 +314,20 @@ mod tests {
         assert!(lock.validate().is_ok());
         lock.version = LOCK_VERSION + 1;
         assert!(lock.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_an_invalid_game_domain() {
+        let mut lock: LockFile = serde_json::from_value(serde_json::json!({
+            "version": LOCK_VERSION,
+            "generated_at": 0,
+            "game": "../evil",
+            "mods": []
+        }))
+        .unwrap();
+        assert!(lock.validate().is_err());
+        lock.game = "game".into();
+        assert!(lock.validate().is_ok());
     }
 
     #[test]

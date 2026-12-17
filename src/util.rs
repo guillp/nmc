@@ -217,6 +217,18 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
     }
 }
 
+/// Validate a NexusMods game domain (e.g. `baldursgate3`).
+pub fn validate_game_domain(game: &str) -> Result<()> {
+    if game.is_empty()
+        || !game
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        bail!("invalid NexusMods game domain `{game}`");
+    }
+    Ok(())
+}
+
 /// Validate a portable, single archive filename.
 pub fn validate_file_name(name: &str) -> Result<()> {
     let mut components = Path::new(name).components();
@@ -672,6 +684,18 @@ mod tests {
         assert!(validate_relative_path("../mod.zip").is_err());
         assert!(validate_relative_path("/tmp/mod.zip").is_err());
         assert!(validate_relative_path(".nmc\\downloads\\mod.zip").is_err());
+    }
+
+    #[test]
+    fn validates_game_domains() {
+        for valid in ["baldursgate3", "skyrimspecialedition", "game-1", "game_2"] {
+            assert!(validate_game_domain(valid).is_ok(), "{valid}");
+        }
+        for invalid in [
+            "", "../evil", "/tmp/x", "a/b", "a.b", "a b", "a?b", "a:b", "a\\b",
+        ] {
+            assert!(validate_game_domain(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

@@ -111,6 +111,7 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
             answer
         }
     };
+    util::validate_game_domain(&game)?;
 
     let manifest = Manifest {
         project: ProjectInfo {
@@ -299,6 +300,23 @@ mod tests {
         );
         assert_eq!(std::fs::read(external).unwrap(), b"old lock");
         assert_eq!(std::fs::read(manifest).unwrap(), b"old manifest");
+    }
+
+    #[test]
+    fn rejects_an_invalid_game_domain() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("../evil".into()),
+                name: Some("t".into()),
+                target: None,
+                force: false,
+            },
+            dir.path(),
+        );
+        assert!(result.is_err());
+        assert!(!dir.path().join(Project::MANIFEST).exists());
     }
 
     #[test]

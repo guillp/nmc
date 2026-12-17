@@ -29,13 +29,15 @@ impl ModCache {
         Self { dir, ttl }
     }
 
-    fn path(&self, kind: &str, game: &str, mod_id: u64) -> PathBuf {
-        self.dir.join(game).join(format!("{mod_id}.{kind}.json"))
+    fn path(&self, kind: &str, game: &str, mod_id: u64) -> Option<PathBuf> {
+        util::validate_game_domain(game).ok()?;
+        Some(self.dir.join(game).join(format!("{mod_id}.{kind}.json")))
     }
 
     /// Return a cached value when it exists and is still fresh.
     pub fn get<T: DeserializeOwned>(&self, kind: &str, game: &str, mod_id: u64) -> Option<T> {
-        let text = std::fs::read_to_string(self.path(kind, game, mod_id)).ok()?;
+        let path = self.path(kind, game, mod_id)?;
+        let text = std::fs::read_to_string(path).ok()?;
         let entry: Entry<T> = serde_json::from_str(&text).ok()?;
         let age = util::now_epoch().saturating_sub(entry.fetched_at);
         (age < self.ttl.as_secs()).then_some(entry.value)
@@ -43,7 +45,9 @@ impl ModCache {
 
     /// Store a value. The cache is best-effort: I/O errors are ignored.
     pub fn put<T: Serialize>(&self, kind: &str, game: &str, mod_id: u64, value: &T) {
-        let path = self.path(kind, game, mod_id);
+        let Some(path) = self.path(kind, game, mod_id) else {
+            return;
+        };
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -73,6 +77,17 @@ mod tests {
         );
         // A different mod id is a different entry.
         assert_eq!(cache.get::<Vec<u32>>("files", "game", 2), None);
+    }
+
+    #[test]
+    fn rejects_invalid_game_domains() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ModCache::new(dir.path().to_path_buf(), Duration::from_secs(60));
+        cache.put("info", "../escape", 1, &"value");
+        cache.put("info", "/tmp/escape", 1, &"value");
+        assert_eq!(cache.get::<String>("info", "../escape", 1), None);
+        assert_eq!(cache.get::<String>("info", "/tmp/escape", 1), None);
+        assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
     }
 
     #[test]

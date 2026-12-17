@@ -384,6 +384,7 @@ impl NexusClient {
 
     /// Fetch mod metadata. Uses the GraphQL API, which does not require an API key.
     pub fn mod_info(&self, game: &str, mod_id: u64) -> Result<ModInfo> {
+        crate::util::validate_game_domain(game)?;
         if let Some(cache) = &self.cache
             && !self.refresh
             && let Some(info) = cache.get::<ModInfo>("info", game, mod_id)
@@ -422,6 +423,7 @@ impl NexusClient {
 
     /// List a mod's files. Uses the GraphQL API, which does not require an API key.
     pub fn mod_files(&self, game: &str, mod_id: u64) -> Result<ModFilesResponse> {
+        crate::util::validate_game_domain(game)?;
         if let Some(cache) = &self.cache
             && !self.refresh
             && let Some(files) = cache.get::<ModFilesResponse>("files", game, mod_id)
@@ -468,6 +470,7 @@ impl NexusClient {
         mod_id: u64,
         file_id: u64,
     ) -> Result<Vec<DownloadLink>> {
+        crate::util::validate_game_domain(game)?;
         let url = format!(
             "{}/games/{game}/mods/{mod_id}/files/{file_id}/download_link.json",
             self.base
@@ -560,6 +563,7 @@ impl NexusClient {
 
     /// The numeric game id for a game domain, cached for the process.
     pub fn game_id(&self, domain: &str) -> Result<u64> {
+        crate::util::validate_game_domain(domain)?;
         if let Some(id) = self
             .game_ids
             .lock()
