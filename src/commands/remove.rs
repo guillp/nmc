@@ -50,11 +50,27 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
             .manifest
             .mods
             .retain(|entry| entry.direct || !entry.collections.is_empty());
+        prune_excluded_mods(&mut project);
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
         println!("Removed collection `{}`", crate::util::sanitize(target));
     }
     Ok(())
+}
+
+/// Drop exclusions that no remaining collection can re-add.
+fn prune_excluded_mods(project: &mut Project) {
+    let remaining: HashSet<u64> = project
+        .manifest
+        .collections
+        .iter()
+        .flat_map(|collection| collection.mod_order.iter().copied())
+        .collect();
+    project
+        .manifest
+        .project
+        .excluded_mods
+        .retain(|id| remaining.contains(id));
 }
 
 /// File ids associated with a mod: its manifest pins plus the files recorded in
@@ -135,6 +151,42 @@ mod tests {
 
         assert!(project.manifest.files.contains_key(&10));
         assert!(!project.manifest.files.contains_key(&20));
+    }
+
+    #[test]
+    fn removing_a_collection_drops_its_exclusions() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            r#"
+[project]
+name = "t"
+game = "g"
+excluded_mods = [1, 2]
+
+[[collections]]
+slug = "abc"
+revision = 1
+mod_order = [1]
+
+[[collections]]
+slug = "other"
+revision = 1
+mod_order = [2]
+"#,
+        )
+        .unwrap();
+
+        run(
+            RemoveArgs {
+                target: "abc".into(),
+            },
+            dir.path(),
+        )
+        .unwrap();
+
+        let project = Project::load_at(dir.path()).unwrap();
+        assert_eq!(project.manifest.project.excluded_mods, vec![2]);
     }
 
     #[test]
