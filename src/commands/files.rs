@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 
 use crate::archive;
 use crate::cli::FilesArgs;
-use crate::lockfile::{Conflict, cache_file_name};
+use crate::lockfile::{CACHE_ID_LOCK_VERSION, Conflict, cache_file_name};
 use crate::manifest::FileOptions;
 use crate::nexus::url;
 use crate::project::Project;
@@ -449,6 +449,13 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                 .map(|file| {
                     let path = match &file.archive {
                         Some(archive) => project.root.join(archive),
+                        None if project
+                            .lock
+                            .as_ref()
+                            .is_some_and(|lock| lock.version < CACHE_ID_LOCK_VERSION) =>
+                        {
+                            dir.join(&file.file_name)
+                        }
                         None => dir.join(cache_file_name(file.file_id, &file.file_name)),
                     };
                     (file.file_id, path)
@@ -518,6 +525,36 @@ mod tests {
         assert_eq!(archives.len(), 1);
         assert!(archives[0].1.ends_with("a.zip"));
         assert!(archives_for(&project, 999).is_empty());
+    }
+
+    #[test]
+    fn old_locks_fall_back_to_legacy_archive_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("x.zip"), b"x").unwrap();
+        let mut project = empty_project(dir.path().to_path_buf());
+        project.lock = Some(
+            serde_json::from_value(serde_json::json!({
+                "version": 3,
+                "generated_at": 0,
+                "game": "g",
+                "mods": [{
+                    "id": 125,
+                    "name": "mod",
+                    "files": [{
+                        "file_id": 1,
+                        "name": "file",
+                        "file_name": "x.zip"
+                    }]
+                }]
+            }))
+            .unwrap(),
+        );
+
+        let archives = archives_for(&project, 125);
+        assert_eq!(archives.len(), 1);
+        assert!(archives[0].1.ends_with("x.zip"));
     }
 
     #[test]
