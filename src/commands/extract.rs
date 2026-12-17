@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 use crate::archive;
 use crate::cli::ExtractArgs;
@@ -86,15 +86,24 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
 
 /// Refuse to recursively delete a directory that is obviously not a mod target.
 fn ensure_safe_clean_target(target: &Path, project_root: &Path) -> Result<()> {
-    let target = std::path::absolute(target)?;
-    let project_root = std::path::absolute(project_root)?;
+    // This guard runs only for existing targets. Canonicalizing both sides is
+    // essential: `absolute` preserves `..` and does not resolve symlinks.
+    let target = std::fs::canonicalize(target)
+        .with_context(|| format!("failed to resolve clean target {}", target.display()))?;
+    let project_root = std::fs::canonicalize(project_root)
+        .with_context(|| format!("failed to resolve project root {}", project_root.display()))?;
+
     if target.parent().is_none() {
         bail!("refusing to clean the filesystem root");
     }
     if let Some(home) = dirs::home_dir()
-        && target == home
+        && let Ok(home) = std::fs::canonicalize(home)
+        && home.starts_with(&target)
     {
-        bail!("refusing to clean the home directory");
+        bail!(
+            "refusing to clean {}: it contains the home directory",
+            target.display()
+        );
     }
     if project_root.starts_with(&target) {
         bail!(
@@ -115,10 +124,26 @@ mod tests {
         let project = dir.path().join("project");
         std::fs::create_dir_all(&project).unwrap();
         let target = project.join("mods");
+        std::fs::create_dir_all(&target).unwrap();
 
         assert!(ensure_safe_clean_target(&target, &project).is_ok());
         assert!(ensure_safe_clean_target(&project, &project).is_err());
         assert!(ensure_safe_clean_target(dir.path(), &project).is_err());
+        assert!(ensure_safe_clean_target(&project.join(".."), &project).is_err());
         assert!(ensure_safe_clean_target(Path::new("/"), &project).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_refuses_symlinked_project_ancestors() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let target = project.join("target");
+        symlink(dir.path(), &target).unwrap();
+
+        assert!(ensure_safe_clean_target(&target, &project).is_err());
     }
 }
