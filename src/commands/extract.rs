@@ -107,13 +107,23 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     if target_existed && !std::fs::symlink_metadata(&target)?.is_dir() {
         bail!("extraction target {} is not a directory", target.display());
     }
+    let target_permissions = if target_existed {
+        Some(std::fs::metadata(&target)?.permissions())
+    } else {
+        None
+    };
+    if archives.is_empty() && target_existed && !args.clean {
+        println!(
+            "Extracted 0 archive(s) into {}",
+            util::sanitize(&target.display().to_string())
+        );
+        return Ok(());
+    }
 
     let parent = target
         .parent()
         .context("extraction target has no parent directory")?;
-    let staging = tempfile::Builder::new()
-        .prefix(".nmc-extract-")
-        .tempdir_in(parent)?;
+    let staging = private_tempdir(parent, ".nmc-extract-")?;
     if target_existed && !args.clean {
         copy_directory(&target, staging.path())?;
     }
@@ -126,7 +136,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
     progress.finish();
 
-    replace_target(staging, &target, target_existed)?;
+    replace_target(staging, &target, target_existed, target_permissions)?;
     println!(
         "Extracted {} archive(s) into {}",
         archives.len(),
@@ -146,27 +156,42 @@ fn normalize_target(target: &Path) -> Result<PathBuf> {
         .file_name()
         .context("extraction target has no final path component")?;
     let normalized = parent.join(name);
-    if normalized.exists() {
-        let canonical = std::fs::canonicalize(&normalized)?;
-        if !canonical.is_dir() {
+    match std::fs::symlink_metadata(&normalized) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
             bail!(
-                "extraction target {} is not a directory",
-                canonical.display()
-            );
-        }
-        Ok(canonical)
-    } else {
-        if std::fs::symlink_metadata(&normalized).is_ok() {
-            bail!(
-                "extraction target {} is a dangling symlink",
+                "refusing to replace final-component symlink {}; pass the real directory path instead",
                 normalized.display()
             );
         }
-        Ok(normalized)
+        Ok(metadata) if !metadata.is_dir() => {
+            bail!(
+                "extraction target {} is not a directory",
+                normalized.display()
+            );
+        }
+        Ok(_) => Ok(normalized),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(normalized),
+        Err(error) => Err(error.into()),
     }
 }
 
+fn private_tempdir(parent: &Path, prefix: &str) -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(prefix);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(builder.tempdir_in(parent)?)
+}
+
 fn copy_directory(source: &Path, dest: &Path) -> Result<()> {
+    copy_directory_inner(source, dest, false)
+}
+
+fn copy_directory_inner(source: &Path, dest: &Path, preserve_permissions: bool) -> Result<()> {
+    let source_metadata = std::fs::symlink_metadata(source)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let source_path = entry.path();
@@ -176,12 +201,16 @@ fn copy_directory(source: &Path, dest: &Path) -> Result<()> {
             copy_symlink(&source_path, &dest_path)?;
         } else if metadata.is_dir() {
             std::fs::create_dir(&dest_path)?;
-            copy_directory(&source_path, &dest_path)?;
+            copy_directory_inner(&source_path, &dest_path, true)?;
         } else if metadata.is_file() {
             std::fs::copy(&source_path, &dest_path)?;
+            std::fs::set_permissions(&dest_path, metadata.permissions())?;
         } else {
             bail!("cannot copy special file {}", source_path.display());
         }
+    }
+    if preserve_permissions {
+        std::fs::set_permissions(dest, source_metadata.permissions())?;
     }
     Ok(())
 }
@@ -208,7 +237,15 @@ fn copy_symlink(source: &Path, _dest: &Path) -> Result<()> {
     bail!("cannot copy symlink {} on this platform", source.display())
 }
 
-fn replace_target(staging: tempfile::TempDir, target: &Path, target_existed: bool) -> Result<()> {
+fn replace_target(
+    staging: tempfile::TempDir,
+    target: &Path,
+    target_existed: bool,
+    target_permissions: Option<std::fs::Permissions>,
+) -> Result<()> {
+    if let Some(permissions) = target_permissions {
+        std::fs::set_permissions(staging.path(), permissions)?;
+    }
     let parent = target
         .parent()
         .context("extraction target has no parent directory")?;
@@ -218,9 +255,7 @@ fn replace_target(staging: tempfile::TempDir, target: &Path, target_existed: boo
         return Ok(());
     }
 
-    let backup = tempfile::Builder::new()
-        .prefix(".nmc-backup-")
-        .tempdir_in(parent)?;
+    let backup = private_tempdir(parent, ".nmc-backup-")?;
     let previous = backup.path().join("previous");
     std::fs::rename(target, &previous)?;
     if let Err(error) = std::fs::rename(staging.path(), target) {
@@ -420,6 +455,67 @@ mod tests {
         run(extract_args(true), dir.path()).unwrap();
 
         assert!(!target.join("old.txt").exists());
+        assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_rejects_final_target_symlink_without_touching_its_referent() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(dir.path(), &[("good.zip", &good)]);
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&external).unwrap();
+        let sentinel = external.join("keep.txt");
+        std::fs::write(&sentinel, b"keep").unwrap();
+        let target = dir.path().join("mods");
+        symlink(&external, &target).unwrap();
+
+        assert!(run(extract_args(true), dir.path()).is_err());
+
+        assert_eq!(std::fs::read(sentinel).unwrap(), b"keep");
+        assert!(!external.join("new.txt").exists());
+        assert!(
+            std::fs::symlink_metadata(target)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extraction_preserves_existing_permissions_and_private_staging() {
+        use std::os::unix::fs::PermissionsExt;
+
+        fn mode(path: &Path) -> u32 {
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let staging = private_tempdir(dir.path(), ".nmc-test-").unwrap();
+        assert_eq!(mode(staging.path()), 0o700);
+        drop(staging);
+
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(dir.path(), &[("good.zip", &good)]);
+        let target = dir.path().join("mods");
+        let private = target.join("private");
+        std::fs::create_dir_all(&private).unwrap();
+        let old_file = private.join("old.txt");
+        std::fs::write(&old_file, b"old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&old_file, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+        run(extract_args(false), dir.path()).unwrap();
+
+        assert_eq!(mode(&target), 0o700);
+        assert_eq!(mode(&private), 0o700);
+        assert_eq!(mode(&old_file), 0o640);
+        assert_eq!(std::fs::read(old_file).unwrap(), b"old");
         assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
     }
 
