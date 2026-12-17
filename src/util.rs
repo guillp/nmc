@@ -144,10 +144,45 @@ pub fn prompt(question: &str) -> Result<String> {
 
 /// Write `contents` to `path` atomically (write to a sibling temp file, then rename).
 pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()> {
+    atomic_write_with_mode(path, contents, None)
+}
+
+/// Like [`atomic_write`], but creates the file readable only by its owner on
+/// Unix. Use this for files that hold credentials.
+pub fn atomic_write_private(path: &Path, contents: &[u8]) -> Result<()> {
+    atomic_write_with_mode(path, contents, Some(0o600))
+}
+
+fn atomic_write_with_mode(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
     let tmp = path.with_extension("nmc-tmp");
-    std::fs::write(&tmp, contents).with_context(|| format!("failed to write {}", tmp.display()))?;
+    write_file(&tmp, contents, mode)
+        .with_context(|| format!("failed to write {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
     Ok(())
+}
+
+fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        if let Some(mode) = mode {
+            options.mode(mode);
+        }
+        let mut file = options.open(path)?;
+        file.write_all(contents)?;
+        if let Some(mode) = mode {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = mode;
+        std::fs::write(path, contents)?;
+        Ok(())
+    }
 }
 
 /// Resolve `path` against `base` unless it is already absolute.
@@ -411,6 +446,17 @@ mod tests {
             osc8("name", "https://example.com/x"),
             "\x1b]8;;https://example.com/x\x1b\\name\x1b]8;;\x1b\\"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_writes_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret");
+        atomic_write_private(&path, b"x").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]

@@ -34,6 +34,7 @@ impl Config {
         if !path.exists() {
             return Ok(Self::default());
         }
+        warn_if_world_readable(&path);
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("failed to read {}", path.display()))?;
         let cfg =
@@ -46,9 +47,14 @@ impl Config {
         let path = Self::path()?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+            }
         }
         let text = toml::to_string_pretty(self)?;
-        util::atomic_write(&path, text.as_bytes())?;
+        util::atomic_write_private(&path, text.as_bytes())?;
         Ok(())
     }
 
@@ -60,6 +66,27 @@ impl Config {
     /// Resolve the effective session cookie.
     pub fn cookies(&self) -> Option<String> {
         resolve(&[COOKIES_ENV], self.cookies.as_deref())
+    }
+}
+
+/// Warn when the config file is readable by other local users.
+fn warn_if_world_readable(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = std::fs::metadata(path)
+            && metadata.permissions().mode() & 0o077 != 0
+        {
+            eprintln!(
+                "warning: {} is readable by other users; run `chmod 600 {}` to protect your credentials",
+                path.display(),
+                path.display()
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
     }
 }
 
