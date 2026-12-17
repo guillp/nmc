@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use ::url::Url;
 use anyhow::{Context, Result, bail};
 use cap_std::{ambient_authority, fs::Dir};
 use reqwest::Method;
@@ -42,6 +43,61 @@ pub const WEB_HOME_URL: &str = "https://www.nexusmods.com/";
 
 /// Homepage markup that is only present when the session is signed in.
 const PROFILE_MARKER: &str = "data-testid=\"profile-image\"";
+const WEB_COOKIE_HOST: &str = "www.nexusmods.com";
+
+fn validate_web_download_url(url: &Url) -> Result<()> {
+    if url.scheme() != "https" {
+        bail!("web downloads require HTTPS: {url}");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("web download URLs cannot contain user information: {url}");
+    }
+    let host = url.host_str().context("web download URL has no host")?;
+    if host != "nexusmods.com" && !host.ends_with(".nexusmods.com") {
+        bail!("web download host is not approved: {host}");
+    }
+    if url.port_or_known_default() != Some(443) {
+        bail!("web downloads require the default HTTPS port: {url}");
+    }
+    Ok(())
+}
+
+fn is_web_cookie_origin(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some(WEB_COOKIE_HOST)
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn parse_download_url(url: &str, via_web: bool) -> Result<Url> {
+    let parsed = Url::parse(url).with_context(|| format!("invalid download URL: {url}"))?;
+    if parsed.scheme() != "https" {
+        bail!("downloads require HTTPS: {url}");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("download URLs cannot contain user information: {url}");
+    }
+    if via_web {
+        validate_web_download_url(&parsed)?;
+    }
+    Ok(parsed)
+}
+
+fn web_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > 10 {
+            return attempt.error("too many redirects");
+        }
+        if let Err(error) = validate_web_download_url(attempt.url()) {
+            return attempt.error(error.to_string());
+        }
+        // Reqwest removes Cookie and other sensitive headers whenever the
+        // origin changes. Initial requests are separately restricted by
+        // `is_web_cookie_origin`.
+        attempt.follow()
+    })
+}
 
 /// A browser-like User-Agent, required by the website download endpoint.
 pub const BROWSER_USER_AGENT: &str =
@@ -60,6 +116,7 @@ pub struct DownloadSource {
 
 pub struct NexusClient {
     http: HttpClient,
+    web_http: HttpClient,
     base: String,
     graphql_url: String,
     api_key: Option<String>,
@@ -82,6 +139,13 @@ impl NexusClient {
             .http1_title_case_headers()
             .build()
             .context("failed to build the HTTP client")?;
+        let web_http = HttpClient::builder()
+            .user_agent(USER_AGENT)
+            .http1_title_case_headers()
+            .https_only(true)
+            .redirect(web_redirect_policy())
+            .build()
+            .context("failed to build the web HTTP client")?;
         crate::vlog!(
             "API key: {}",
             if api_key.is_some() {
@@ -100,6 +164,7 @@ impl NexusClient {
         );
         Ok(Self {
             http,
+            web_http,
             base: DEFAULT_BASE.to_string(),
             graphql_url: DEFAULT_GRAPHQL.to_string(),
             api_key,
@@ -595,8 +660,8 @@ impl NexusClient {
 
     /// Stream a URL to `dest`, reporting progress to `progress` when given.
     ///
-    /// When `via_web` is set, the browser User-Agent and session cookie are sent
-    /// so the website's CDN accepts the request.
+    /// When `via_web` is set, the browser User-Agent is used and the session
+    /// cookie is sent only to the exact NexusMods web origin, never to a CDN.
     pub fn download_to(
         &self,
         url: &str,
@@ -605,14 +670,17 @@ impl NexusClient {
         progress: Option<&crate::progress::Downloads>,
     ) -> Result<()> {
         crate::vlog!("GET {url} -> {}", dest.display());
+        let parsed = parse_download_url(url, via_web)?;
+        let send_cookies = via_web && is_web_cookie_origin(&parsed);
+        let client = if via_web { &self.web_http } else { &self.http };
         // Archives are already compressed, so ask for an identity transfer: it
         // avoids pointless re-compression and keeps Content-Length accurate so
         // the progress bar can show real bytes. If a server ignores this and
         // compresses anyway, reqwest transparently decompresses it.
-        let mut request = self.http.get(url).header("Accept-Encoding", "identity");
+        let mut request = client.get(parsed).header("Accept-Encoding", "identity");
         if via_web {
             request = request.header("User-Agent", BROWSER_USER_AGENT);
-            if let Some(cookies) = &self.cookies {
+            if send_cookies && let Some(cookies) = &self.cookies {
                 request = request.header("Cookie", cookies);
             }
         }
@@ -746,6 +814,35 @@ fn extract_message(body: &str, status: StatusCode) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_downloads_require_https_nexus_hosts() {
+        assert!(parse_download_url("https://www.nexusmods.com/download", true).is_ok());
+        assert!(parse_download_url("https://file-server.nexusmods.com/file", true).is_ok());
+        assert!(parse_download_url("http://www.nexusmods.com/download", true).is_err());
+        assert!(parse_download_url("https://example.com/file", true).is_err());
+        assert!(parse_download_url("https://evilnexusmods.com/file", true).is_err());
+        assert!(parse_download_url("https://www.nexusmods.com:444/download", true).is_err());
+        assert!(parse_download_url("https://user@www.nexusmods.com/download", true).is_err());
+        assert!(parse_download_url("https://cdn.example.com/file", false).is_ok());
+        assert!(parse_download_url("http://cdn.example.com/file", false).is_err());
+    }
+
+    #[test]
+    fn cookies_are_limited_to_the_exact_web_origin() {
+        assert!(is_web_cookie_origin(
+            &Url::parse("https://www.nexusmods.com/download").unwrap()
+        ));
+        for url in [
+            "https://nexusmods.com/download",
+            "https://file-server.nexusmods.com/file",
+            "https://www.nexusmods.com:444/download",
+            "http://www.nexusmods.com/download",
+            "https://user@www.nexusmods.com/download",
+        ] {
+            assert!(!is_web_cookie_origin(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
 
     #[test]
     fn extracts_messages_from_error_bodies() {
