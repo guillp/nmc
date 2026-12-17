@@ -225,6 +225,9 @@ pub struct ExtractArgs {
     /// Remove the target directory before extracting
     #[arg(short = 'c', long)]
     pub clean: bool,
+    /// Skip verifying archive checksums against the lock file
+    #[arg(long)]
+    pub no_verify: bool,
 }
 
 #[derive(Args, Debug)]

@@ -59,7 +59,9 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
-            if let Some(expected) = &file.blake3 {
+            if !args.no_verify
+                && let Some(expected) = &file.blake3
+            {
                 let actual = util::hash_file(&path)?;
                 if &actual != expected {
                     bail!(
