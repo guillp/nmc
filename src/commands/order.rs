@@ -132,6 +132,7 @@ mod tests {
                     slug: "abc".into(),
                     revision: 1,
                     name: Some("My Collection".into()),
+                    include_optional: false,
                     mod_order: vec![5, 1],
                 }],
                 mods: vec![entry(1, true), entry(5, false)],

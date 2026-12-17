@@ -85,6 +85,10 @@ pub struct CollectionRef {
     pub revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Whether the user asked to include this collection's optional mods.
+    /// Remembered so `nmc update` keeps them instead of dropping them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_optional: bool,
     /// The collection's mod ids in the collection's own order, as of the last
     /// sync. `nmc order` uses it to warn when a manual placement disagrees with
     /// the order the collection defines.
@@ -240,6 +244,7 @@ mod tests {
                 slug: "abc".into(),
                 revision: 3,
                 name: Some("My Collection".into()),
+                include_optional: false,
                 mod_order: vec![2],
             }],
             mods: vec![

@@ -27,7 +27,8 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
                 "Collection `{}`: revision {} -> {}",
                 collection.slug, collection.revision, manifest.revision
             );
-            let outcome = add::sync_collection(&mut project, &manifest, false)?;
+            let outcome =
+                add::sync_collection(&mut project, &manifest, collection.include_optional)?;
             add::print_removed(&outcome.removed);
         }
     }

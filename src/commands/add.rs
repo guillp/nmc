@@ -76,7 +76,14 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                 .collection(&slug)
                 .with_context(|| format!("could not load collection `{slug}`"))?;
             let revision = manifest.revision;
-            let outcome = sync_collection(&mut project, &manifest, args.optional)?;
+            // Re-adding an existing collection without `--optional` keeps the
+            // optional mods the user already opted into.
+            let include_optional = args.optional
+                || project
+                    .manifest
+                    .find_collection(&slug)
+                    .is_some_and(|collection| collection.include_optional);
+            let outcome = sync_collection(&mut project, &manifest, include_optional)?;
             project.save_manifest()?;
             println!(
                 "Added collection `{slug}` (revision {revision}) with {} mod(s)",
@@ -241,6 +248,7 @@ pub fn sync_collection(
     {
         Some(existing) => {
             existing.revision = manifest.revision;
+            existing.include_optional = include_optional;
             if manifest.name.is_some() {
                 existing.name = manifest.name.clone();
             }
@@ -249,6 +257,7 @@ pub fn sync_collection(
             slug: slug.to_string(),
             revision: manifest.revision,
             name: manifest.name.clone(),
+            include_optional,
             mod_order: Vec::new(),
         }),
     }
@@ -415,6 +424,7 @@ mod tests {
                     slug: "abc".into(),
                     revision: 1,
                     name: None,
+                    include_optional: false,
                     mod_order: Vec::new(),
                 }],
                 mods: vec![
@@ -630,5 +640,41 @@ mod tests {
         assert_eq!(ids, vec![1, 3, 4, 5]);
         // The disagreement is real, so it would be reported.
         assert!(project.manifest.order_conflicts(&[5, 1]));
+    }
+
+    #[test]
+    fn sync_records_include_optional_and_keeps_optional_mods() {
+        let mut project = project();
+        let mut manifest = collection(&[(1, "Keep")]);
+        manifest.mods.push(CollectionModEntry {
+            mod_id: 9,
+            file_id: None,
+            name: Some("Optional".into()),
+            version: None,
+            optional: true,
+            category: None,
+            size: None,
+            file_name: None,
+        });
+
+        sync_collection(&mut project, &manifest, true).unwrap();
+
+        assert!(
+            project
+                .manifest
+                .find_collection("abc")
+                .unwrap()
+                .include_optional
+        );
+        assert!(project.manifest.find_mod(9).is_some());
+
+        // A later sync using the recorded flag keeps the optional mod.
+        let include_optional = project
+            .manifest
+            .find_collection("abc")
+            .unwrap()
+            .include_optional;
+        sync_collection(&mut project, &manifest, include_optional).unwrap();
+        assert!(project.manifest.find_mod(9).is_some());
     }
 }
