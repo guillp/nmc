@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 
 /// Compute the BLAKE3 checksum of a file.
 pub fn hash_file(path: &Path) -> Result<String> {
@@ -40,6 +41,23 @@ pub fn hash_file_with(path: &Path, mut on_bytes: impl FnMut(u64)) -> Result<Stri
         on_bytes(block.len() as u64);
     }
     Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Run `f` over `items` with a small bounded thread pool, preserving order.
+///
+/// Used for API resolution and downloads: enough concurrency to hide network
+/// latency without hammering NexusMods' rate limits.
+pub fn parallel_map<T, R, F>(items: &[T], f: F) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> R + Sync + Send,
+{
+    let threads = items.len().clamp(1, 4);
+    match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(|| items.par_iter().map(f).collect()),
+        Err(_) => items.iter().map(f).collect(),
+    }
 }
 
 /// How many threads to hash with: half the available cores (at least one), so a

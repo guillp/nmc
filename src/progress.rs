@@ -33,9 +33,9 @@ pub fn enabled() -> bool {
 pub struct Downloads {
     multi: MultiProgress,
     overall: ProgressBar,
-    file: ProgressBar,
     files_total: u64,
     files_done: AtomicU64,
+    active: bool,
 }
 
 impl Downloads {
@@ -46,9 +46,9 @@ impl Downloads {
             return Self {
                 multi,
                 overall: ProgressBar::hidden(),
-                file: ProgressBar::hidden(),
                 files_total,
                 files_done: AtomicU64::new(0),
+                active: false,
             };
         }
 
@@ -73,38 +73,34 @@ impl Downloads {
         };
         overall.set_message(files_label(0, files_total));
 
-        let file = multi.add(ProgressBar::new(0));
-        file.set_style(
-            ProgressStyle::with_template(FILE_TEMPLATE)
-                .unwrap_or_else(|_| ProgressStyle::default_bar()),
-        );
-
         Self {
             multi,
             overall,
-            file,
             files_total,
             files_done: AtomicU64::new(0),
+            active: true,
         }
     }
 
-    /// Begin a file, showing its name and (when known) its size.
-    pub fn start_file(&self, label: &str, size: Option<u64>) {
-        self.file.set_length(size.unwrap_or(0));
-        self.file.set_position(0);
-        self.file.set_message(truncate(label));
-    }
-
-    /// Report bytes written for the current file.
-    pub fn advance(&self, bytes: u64) {
-        self.file.inc(bytes);
-        self.overall.inc(bytes);
-    }
-
-    /// Finish the current file.
-    pub fn finish_file(&self) {
-        self.file.set_position(self.file.length().unwrap_or(0));
-        self.bump_files_done();
+    /// Begin a file, showing its name and (when known) its size. Each call gets
+    /// its own bar, so several files can be downloaded concurrently.
+    pub fn start_file(&self, label: &str, size: Option<u64>) -> FileProgress<'_> {
+        if !self.active {
+            return FileProgress {
+                bar: ProgressBar::hidden(),
+                downloads: self,
+            };
+        }
+        let bar = self.multi.add(ProgressBar::new(size.unwrap_or(0)));
+        bar.set_style(
+            ProgressStyle::with_template(FILE_TEMPLATE)
+                .unwrap_or_else(|_| ProgressStyle::default_bar()),
+        );
+        bar.set_message(truncate(label));
+        FileProgress {
+            bar,
+            downloads: self,
+        }
     }
 
     fn bump_files_done(&self) {
@@ -115,9 +111,29 @@ impl Downloads {
 
     /// Clear the progress view.
     pub fn finish(&self) {
-        self.file.finish_and_clear();
         self.overall.finish_and_clear();
         let _ = self.multi.clear();
+    }
+}
+
+/// Progress for one file in a [`Downloads`] batch.
+pub struct FileProgress<'a> {
+    bar: ProgressBar,
+    downloads: &'a Downloads,
+}
+
+impl FileProgress<'_> {
+    /// Report bytes written for this file.
+    pub fn advance(&self, bytes: u64) {
+        self.bar.inc(bytes);
+        self.downloads.overall.inc(bytes);
+    }
+
+    /// Finish this file.
+    pub fn finish(self) {
+        self.bar.set_position(self.bar.length().unwrap_or(0));
+        self.bar.finish_and_clear();
+        self.downloads.bump_files_done();
     }
 }
 
@@ -307,11 +323,10 @@ mod tests {
     #[test]
     fn tracks_overall_and_file_progress() {
         let downloads = Downloads::new(2, 100);
-        downloads.start_file("a.zip", Some(60));
-        downloads.advance(60);
-        downloads.finish_file();
+        let file = downloads.start_file("a.zip", Some(60));
+        file.advance(60);
+        file.finish();
         assert_eq!(downloads.overall.position(), 60);
-        assert_eq!(downloads.file.position(), 60);
         downloads.finish();
     }
 }

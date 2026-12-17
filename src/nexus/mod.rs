@@ -630,9 +630,7 @@ impl NexusClient {
             .headers()
             .get(reqwest::header::CONTENT_ENCODING)
             .is_some_and(|value| value != "identity");
-        if let Some(progress) = progress {
-            progress.start_file(&label, expected_len);
-        }
+        let file_progress = progress.map(|progress| progress.start_file(&label, expected_len));
 
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
@@ -646,7 +644,7 @@ impl NexusClient {
                 .unwrap_or_else(|| "download".to_string()),
             std::process::id()
         ));
-        let written = match write_body(&mut response, &tmp, progress) {
+        let written = match write_body(&mut response, &tmp, file_progress.as_ref()) {
             Ok(written) => written,
             Err(error) => {
                 let _ = std::fs::remove_file(&tmp);
@@ -660,8 +658,8 @@ impl NexusClient {
             let _ = std::fs::remove_file(&tmp);
             bail!("download of {url} was truncated: expected {expected} bytes, got {written}");
         }
-        if let Some(progress) = progress {
-            progress.finish_file();
+        if let Some(file_progress) = file_progress {
+            file_progress.finish();
         }
         if let Err(error) = std::fs::rename(&tmp, dest) {
             let _ = std::fs::remove_file(&tmp);
@@ -676,7 +674,7 @@ impl NexusClient {
 fn write_body(
     response: &mut reqwest::blocking::Response,
     tmp: &Path,
-    progress: Option<&crate::progress::Downloads>,
+    progress: Option<&crate::progress::FileProgress<'_>>,
 ) -> Result<u64> {
     let mut file = std::fs::File::create(tmp)
         .with_context(|| format!("failed to create {}", tmp.display()))?;

@@ -37,17 +37,16 @@ pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
 pub fn resolve_all(project: &Project, client: &NexusClient) -> Result<Vec<ResolvedMod>> {
     let game = project.manifest.project.game.clone();
     let progress = Collecting::new("Resolving mods", project.manifest.mods.len() as u64);
-    let mut resolved = Vec::new();
-    for entry in &project.manifest.mods {
+    let results: Vec<Result<ResolvedMod>> = util::parallel_map(&project.manifest.mods, |entry| {
         let label = entry
             .name
             .clone()
             .unwrap_or_else(|| format!("mod {}", entry.id));
         progress.tick(&label);
-        resolved.push(resolve::resolve_mod(client, &game, entry)?);
-    }
+        resolve::resolve_mod(client, &game, entry)
+    });
     progress.finish();
-    Ok(resolved)
+    results.into_iter().collect()
 }
 
 /// Build a lock file from already-resolved mods.
@@ -214,19 +213,17 @@ fn download_archives(
         client.ensure_can_download()?;
     }
     let progress = Downloads::new(files_total, total_bytes);
-    for resolved in resolved_mods {
-        let dir = project.downloads_dir().join(resolved.id.to_string());
-        for file in &resolved.files {
-            resolve::download_file(
-                client,
-                game,
-                resolved.id,
-                file,
-                &dir,
-                false,
-                Some(&progress),
-            )?;
-        }
+    let jobs: Vec<(u64, &ResolvedFile)> = resolved_mods
+        .iter()
+        .flat_map(|resolved| resolved.files.iter().map(move |file| (resolved.id, file)))
+        .collect();
+    let results: Vec<Result<()>> = util::parallel_map(&jobs, |(mod_id, file)| {
+        let dir = project.downloads_dir().join(mod_id.to_string());
+        resolve::download_file(client, game, *mod_id, file, &dir, false, Some(&progress))
+            .map(|_| ())
+    });
+    for result in results {
+        result?;
     }
     progress.finish();
     Ok(())

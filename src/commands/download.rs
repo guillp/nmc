@@ -140,28 +140,36 @@ fn execute(
     // Per-file lines would fight with the progress bars.
     let details = !crate::progress::enabled();
 
-    let mut downloaded = 0;
-    for ((mod_id, file), cached) in files.iter().zip(&cached) {
-        let dir = downloads_dir.join(mod_id.to_string());
-        let path = resolve::download_file(
-            client,
-            game,
-            *mod_id,
-            file,
-            &dir,
-            args.force,
-            Some(&progress),
-        )?;
-        if let Some(expected) = &file.blake3 {
-            let actual = util::hash_file(&path)?;
-            if &actual != expected {
-                anyhow::bail!(
-                    "{} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
-                    path.display()
-                );
+    let jobs: Vec<(&(u64, ResolvedFile), &bool)> = files.iter().zip(&cached).collect();
+    let results: Vec<Result<(std::path::PathBuf, bool)>> = util::parallel_map(
+        &jobs,
+        |((mod_id, file), cached)| {
+            let dir = downloads_dir.join(mod_id.to_string());
+            let path = resolve::download_file(
+                client,
+                game,
+                *mod_id,
+                file,
+                &dir,
+                args.force,
+                Some(&progress),
+            )?;
+            if let Some(expected) = &file.blake3 {
+                let actual = util::hash_file(&path)?;
+                if &actual != expected {
+                    anyhow::bail!(
+                        "{} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
+                        path.display()
+                    );
+                }
             }
-        }
-        if !*cached {
+            Ok((path, **cached))
+        },
+    );
+    let mut downloaded = 0;
+    for (result, (_, file)) in results.into_iter().zip(files) {
+        let (path, was_cached) = result?;
+        if !was_cached {
             downloaded += 1;
         }
         if details {
@@ -265,26 +273,34 @@ fn collect_from_manifest(project: &Project, client: &NexusClient, game: &str) ->
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let progress = Collecting::new("Resolving mods", project.manifest.mods.len() as u64);
-    for entry in &project.manifest.mods {
-        let label = entry
-            .name
-            .clone()
-            .unwrap_or_else(|| format!("mod {}", entry.id));
-        progress.tick(&label);
-        match resolve::resolve_mod(client, game, entry) {
+    let results: Vec<(u64, Option<String>, Result<resolve::ResolvedMod>)> =
+        util::parallel_map(&project.manifest.mods, |entry| {
+            let label = entry
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("mod {}", entry.id));
+            progress.tick(&label);
+            (
+                entry.id,
+                entry.name.clone(),
+                resolve::resolve_mod(client, game, entry),
+            )
+        });
+    progress.finish();
+    for (id, name, result) in results {
+        match result {
             Ok(resolved) => {
                 for file in resolved.files {
-                    files.push((entry.id, file));
+                    files.push((id, file));
                 }
             }
             Err(error) => skipped.push(SkippedMod {
-                id: entry.id,
-                name: entry.name.clone(),
+                id,
+                name,
                 reason: format!("{error:#}"),
             }),
         }
     }
-    progress.finish();
     Ok(Targets { files, skipped })
 }
 
