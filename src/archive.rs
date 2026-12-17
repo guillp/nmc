@@ -15,7 +15,7 @@ use unarc_rs::unified::{ArchiveFormat, ArchiveOptions, UnifiedArchive};
 use crate::error::Error;
 use crate::manifest::FileOptions;
 
-/// Cap on the decompressed size of a single archive entry (4 GiB). This leaves
+/// Cap on the decompressed size of a single archive entry (16 GiB). This leaves
 /// generous headroom for large uncompressed mod assets while still bounding
 /// decompression-bomb allocations.
 const MAX_ENTRY_SIZE: u64 = 16 * 1024 * 1024 * 1024;
