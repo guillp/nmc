@@ -138,7 +138,7 @@ fn read_secret(value: Option<String>, prompt: &str, empty_message: &str) -> Resu
         None => {
             use std::io::IsTerminal;
             if std::io::stdin().is_terminal() {
-                util::prompt(prompt)?
+                rpassword::prompt_password(prompt)?
             } else {
                 let mut text = String::new();
                 std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
