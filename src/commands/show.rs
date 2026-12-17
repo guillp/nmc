@@ -22,9 +22,17 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
     let game = project.manifest.project.game.clone();
     let mut out = String::new();
 
-    let _ = writeln!(out, "Project: {}", project.manifest.project.name);
-    let _ = writeln!(out, "Game:    {game}");
-    let _ = writeln!(out, "Target:  {}", project.target_dir().display());
+    let _ = writeln!(
+        out,
+        "Project: {}",
+        util::sanitize(&project.manifest.project.name)
+    );
+    let _ = writeln!(out, "Game:    {}", util::sanitize(&game));
+    let _ = writeln!(
+        out,
+        "Target:  {}",
+        util::sanitize(&project.target_dir().display().to_string())
+    );
 
     if !project.manifest.collections.is_empty() {
         let _ = writeln!(out, "\nCollections:");

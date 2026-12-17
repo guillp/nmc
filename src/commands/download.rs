@@ -188,7 +188,7 @@ fn execute(
 
     println!(
         "Downloaded {downloaded} file(s) into {}",
-        downloads_dir.display()
+        util::sanitize(&downloads_dir.display().to_string())
     );
     if already_present > 0 {
         println!("{already_present} file(s) were already present.");

@@ -381,7 +381,7 @@ fn configure(
         {
             bail!(
                 "`--ignore {pattern}` matches nothing in {} (typo?)",
-                path.display()
+                util::sanitize(&path.display().to_string())
             );
         }
     }
@@ -391,8 +391,8 @@ fn configure(
     println!(
         "Updated extraction options for file {target}: strip_levels = {}, add_level = {}, ignore = [{}]",
         options.strip_levels,
-        options.add_level.as_deref().unwrap_or("-"),
-        options.ignore.join(", ")
+        util::sanitize(options.add_level.as_deref().unwrap_or("-")),
+        util::sanitize(&options.ignore.join(", "))
     );
     Ok(())
 }

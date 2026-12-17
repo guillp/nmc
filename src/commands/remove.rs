@@ -52,7 +52,7 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
             .retain(|entry| entry.direct || !entry.collections.is_empty());
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
-        println!("Removed collection `{target}`");
+        println!("Removed collection `{}`", crate::util::sanitize(target));
     }
     Ok(())
 }

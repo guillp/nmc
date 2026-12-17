@@ -474,3 +474,22 @@ strip_levels = 1
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files"), "{manifest}");
 }
+
+#[test]
+fn show_sanitizes_manifest_text() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        "[project]\nname = \"bad\\u001b[31m\"\ngame = \"game\"\n",
+    )
+    .unwrap();
+
+    let output = run(&["show", "--no-pager"], dir.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains('\x1b'), "{stdout:?}");
+}

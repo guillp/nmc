@@ -25,7 +25,7 @@ pub fn run(args: ConfigArgs) -> Result<()> {
                 })?;
                 println!(
                     "API key is valid for user `{}` (premium: {})",
-                    user.name.as_deref().unwrap_or("unknown"),
+                    util::sanitize(user.name.as_deref().unwrap_or("unknown")),
                     if user.is_premium { "yes" } else { "no" }
                 );
                 true
@@ -106,7 +106,7 @@ pub fn run(args: ConfigArgs) -> Result<()> {
                 let user = client.validate()?;
                 println!(
                     "API key is valid for user `{}` (premium: {})",
-                    user.name.as_deref().unwrap_or("unknown"),
+                    util::sanitize(user.name.as_deref().unwrap_or("unknown")),
                     if user.is_premium { "yes" } else { "no" }
                 );
             } else {
