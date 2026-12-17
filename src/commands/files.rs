@@ -56,6 +56,9 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     // Any directive flag turns this into a write.
     if configuring {
         configure(&mut project, mod_id, &args, &mut archives)?;
+        if args.clear {
+            return Ok(());
+        }
     }
 
     if archives.is_empty() {
@@ -326,8 +329,14 @@ fn configure(
     args: &FilesArgs,
     archives: &mut [(u64, PathBuf)],
 ) -> Result<()> {
-    validate_file_identities(project, mod_id, args.file, archives)?;
     let target = target_file_id(project, mod_id, args.file, archives)?;
+    if args.clear {
+        project.manifest.files.remove(&target);
+        project.save_manifest()?;
+        println!("Cleared extraction options for file {target}");
+        return Ok(());
+    }
+    validate_file_identities(project, mod_id, args.file, archives)?;
     let index = match archives.iter().position(|(file_id, _)| *file_id == target) {
         Some(index) => index,
         None if args.file.is_some() && archives.len() == 1 && archives[0].0 == 0 => {
@@ -338,13 +347,6 @@ fn configure(
         None => bail!("no downloaded archive for file {target}; run `nmc download` first"),
     };
     let path = &archives[index].1;
-
-    if args.clear {
-        project.manifest.files.remove(&target);
-        project.save_manifest()?;
-        println!("Cleared extraction options for file {target}");
-        return Ok(());
-    }
 
     // The options as they will be after this command: `strip_levels` and
     // `add_level` replace, `ignore` accumulates.

@@ -442,3 +442,35 @@ direct = true
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files.999]"), "{manifest}");
 }
+
+#[test]
+fn clearing_file_options_does_not_require_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 1
+name = "Example"
+direct = true
+file_ids = [42]
+
+[files.42]
+strip_levels = 1
+"#,
+    )
+    .unwrap();
+
+    let output = run(&["files", "1", "--clear", "--no-pager"], dir.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(!manifest.contains("[files"), "{manifest}");
+}
