@@ -113,6 +113,15 @@ fn execute(
             args.force,
             Some(&progress),
         )?;
+        if let Some(expected) = &file.blake3 {
+            let actual = util::hash_file(&path)?;
+            if &actual != expected {
+                anyhow::bail!(
+                    "{} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
+                    path.display()
+                );
+            }
+        }
         if !*cached {
             downloaded += 1;
         }
@@ -201,6 +210,7 @@ fn collect_from_lock(lock: &LockFile) -> Targets {
                     category: file.category.clone(),
                     size: file.size,
                     url: file.url.clone(),
+                    blake3: file.blake3.clone(),
                 },
             ));
         }
@@ -259,6 +269,7 @@ mod tests {
                 category: None,
                 size,
                 url: None,
+                blake3: None,
             },
         )
     }

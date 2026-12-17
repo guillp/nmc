@@ -624,14 +624,20 @@ impl NexusClient {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
+        let expected_len = response.content_length();
+        let encoded = response
+            .headers()
+            .get(reqwest::header::CONTENT_ENCODING)
+            .is_some_and(|value| value != "identity");
         if let Some(progress) = progress {
-            progress.start_file(&label, response.content_length());
+            progress.start_file(&label, expected_len);
         }
 
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let tmp = dest.with_extension("part");
+        let mut written = 0u64;
         {
             let mut file = std::fs::File::create(&tmp)
                 .with_context(|| format!("failed to create {}", tmp.display()))?;
@@ -642,11 +648,19 @@ impl NexusClient {
                     break;
                 }
                 std::io::Write::write_all(&mut file, &buf[..n])?;
+                written += n as u64;
                 if let Some(progress) = progress {
                     progress.advance(n as u64);
                 }
             }
             file.sync_all().ok();
+        }
+        if !encoded
+            && let Some(expected) = expected_len
+            && written != expected
+        {
+            let _ = std::fs::remove_file(&tmp);
+            bail!("download of {url} was truncated: expected {expected} bytes, got {written}");
         }
         if let Some(progress) = progress {
             progress.finish_file();

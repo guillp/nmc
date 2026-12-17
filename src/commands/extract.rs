@@ -58,6 +58,15 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
+            if let Some(expected) = &file.blake3 {
+                let actual = util::hash_file(&path)?;
+                if &actual != expected {
+                    bail!(
+                        "archive {} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
+                        path.display()
+                    );
+                }
+            }
             progress.tick(&file.file_name);
             archive::extract(&path, &target, &file.options)?;
             extracted += 1;

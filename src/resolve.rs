@@ -19,6 +19,8 @@ pub struct ResolvedFile {
     pub category: Option<String>,
     pub size: Option<u64>,
     pub url: Option<String>,
+    /// Expected BLAKE3 checksum, when known from the lock file.
+    pub blake3: Option<String>,
 }
 
 /// A mod resolved to the exact file(s) that should be downloaded.
@@ -81,6 +83,7 @@ fn to_resolved(file: &ModFile, mod_id: u64) -> ResolvedFile {
         category: file.category_name.clone(),
         size: file.size,
         url: None,
+        blake3: None,
     }
 }
 
