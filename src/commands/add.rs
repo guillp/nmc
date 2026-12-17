@@ -75,6 +75,9 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             let manifest = client
                 .collection(&slug)
                 .with_context(|| format!("could not load collection `{slug}`"))?;
+            if let Some(collection_game) = &manifest.game {
+                ensure_game(&project, collection_game)?;
+            }
             let revision = manifest.revision;
             // Re-adding an existing collection without `--optional` keeps the
             // optional mods the user already opted into.
@@ -444,6 +447,7 @@ mod tests {
         CollectionManifest {
             slug: "abc".into(),
             name: Some("My Collection".into()),
+            game: None,
             revision: 2,
             mods: mods
                 .iter()
@@ -523,6 +527,7 @@ mod tests {
         let manifest = CollectionManifest {
             slug: "abc".into(),
             name: None,
+            game: None,
             revision: 2,
             mods: vec![CollectionModEntry {
                 mod_id: 1,

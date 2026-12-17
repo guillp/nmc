@@ -426,6 +426,7 @@ impl NexusClient {
         Ok(CollectionManifest {
             slug: collection.slug,
             name: Some(collection.name),
+            game: collection.game.map(|game| game.domain_name),
             revision: revision.revision_number.max(0) as u64,
             mods,
         })

@@ -115,6 +115,8 @@ pub struct DownloadLink {
 pub struct CollectionManifest {
     pub slug: String,
     pub name: Option<String>,
+    /// Game domain the collection belongs to, when the API reported it.
+    pub game: Option<String>,
     pub revision: u64,
     pub mods: Vec<CollectionModEntry>,
 }
