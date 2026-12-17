@@ -377,7 +377,7 @@ pub fn set_pager_enabled(enabled: bool) {
 /// Write `text` to stdout, through a pager when one is available and stdout is
 /// a terminal. Falls back to printing directly.
 pub fn page(text: &str) -> Result<()> {
-    use std::io::{IsTerminal, Write};
+    use std::io::IsTerminal;
 
     if !PAGER.load(Ordering::Relaxed) || !std::io::stdout().is_terminal() {
         return print_direct(text);
@@ -389,16 +389,33 @@ pub fn page(text: &str) -> Result<()> {
         .unwrap_or_else(|| "less -R -F -X".to_string());
 
     if let Some(mut child) = spawn_pager(&pager)
-        && let Some(mut stdin) = child.stdin.take()
+        && let Some(stdin) = child.stdin.take()
     {
-        // A broken pipe just means the user quit the pager early.
-        let _ = stdin.write_all(text.as_bytes());
-        drop(stdin);
-        let _ = child.wait();
-        return Ok(());
+        return finish_pager(child, stdin, text);
     }
 
     print_direct(text)
+}
+
+fn finish_pager(
+    mut child: std::process::Child,
+    mut stdin: std::process::ChildStdin,
+    text: &str,
+) -> Result<()> {
+    let write_result = stdin.write_all(text.as_bytes());
+    drop(stdin);
+    let wait_result = child.wait();
+
+    if let Err(error) = write_result
+        && error.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        return Err(error).context("failed to write output to the pager");
+    }
+    let status = wait_result.context("failed to wait for the pager")?;
+    if !status.success() {
+        bail!("pager exited with status {status}");
+    }
+    Ok(())
 }
 
 fn print_direct(text: &str) -> Result<()> {
@@ -608,6 +625,33 @@ mod tests {
         atomic_write_private(&path, b"x").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nonzero_pager_exit_is_an_error() {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "cat >/dev/null; exit 7"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+
+        let error = finish_pager(child, stdin, "hello").unwrap_err();
+        assert!(error.to_string().contains("status"), "{error:#}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pager_broken_pipe_is_accepted() {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "exit 0"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+
+        finish_pager(child, stdin, &"x".repeat(1024 * 1024)).unwrap();
     }
 
     #[test]

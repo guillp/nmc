@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::cli::DownloadArgs;
 use crate::commands::nexus_client;
@@ -117,13 +117,16 @@ fn execute(
     if targets.files.is_empty() {
         if skipped.is_empty() {
             println!("Nothing to download.");
-        } else {
-            println!(
-                "Nothing to download ({} mod(s) could not be resolved).",
-                skipped.len()
-            );
+            return Ok(());
         }
-        return Ok(());
+        println!(
+            "Nothing to download ({} mod(s) could not be resolved).",
+            skipped.len()
+        );
+        bail!(
+            "download incomplete: {} mod(s) could not be resolved",
+            skipped.len()
+        );
     }
 
     let files = &targets.files;
@@ -193,6 +196,10 @@ fn execute(
     if !skipped.is_empty() {
         println!(
             "Skipped {} mod(s) that could not be resolved.",
+            skipped.len()
+        );
+        bail!(
+            "download incomplete: {} mod(s) could not be resolved",
             skipped.len()
         );
     }
@@ -419,6 +426,30 @@ mod tests {
         assert_eq!(file.blake3.as_deref(), Some(expected.as_str()));
         // A second pass has nothing left to change.
         assert!(!update_lock_from_cache(&mut locked, &downloads_dir, false).unwrap());
+    }
+
+    #[test]
+    fn unresolved_mods_make_the_download_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = NexusClient::new(None, None).unwrap();
+        let targets = Targets {
+            files: Vec::new(),
+            skipped: vec![SkippedMod {
+                id: 1,
+                name: None,
+                reason: "missing".into(),
+            }],
+        };
+
+        let error = execute(
+            &DownloadArgs { force: false },
+            &client,
+            "game",
+            dir.path(),
+            targets,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("download incomplete"));
     }
 
     #[test]
