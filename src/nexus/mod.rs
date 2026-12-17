@@ -1,9 +1,9 @@
 //! A thin blocking client for the NexusMods APIs.
 //!
-//! * The legacy **v1 REST API** is used for mod metadata, file lists and
-//!   download links.
-//! * The **v2 GraphQL API** is used for collections, which the REST API does
-//!   not expose.
+//! * The **v2 GraphQL API** is used for mod metadata, file lists, game ids and
+//!   collections.
+//! * The legacy **v1 REST API** is used only for premium download links and
+//!   API key validation.
 //!
 //! The API key is optional; without one, requests are subject to stricter rate
 //! limiting.
