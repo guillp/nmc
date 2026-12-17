@@ -182,20 +182,40 @@ fn atomic_write_with_mode(path: &Path, contents: &[u8], mode: Option<u32>) -> Re
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "nmc".to_string());
-    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{name}.{}.{unique}.nmc-tmp", std::process::id()));
-    write_file(&tmp, contents, mode)
-        .with_context(|| format!("failed to write {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
-    Ok(())
+    let mut last_error = None;
+    for _ in 0..128 {
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".{name}.{}.{unique}.nmc-tmp", std::process::id()));
+        match write_file(&tmp, contents, mode) {
+            Ok(()) => {
+                if let Err(error) = std::fs::rename(&tmp, path) {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(error)
+                        .with_context(|| format!("failed to replace {}", path.display()));
+                }
+                return Ok(());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_error = Some(error);
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error).with_context(|| format!("failed to write {}", tmp.display()));
+            }
+        }
+    }
+    Err(last_error
+        .map(anyhow::Error::from)
+        .unwrap_or_else(|| anyhow::anyhow!("could not allocate a temporary file")))
+    .with_context(|| format!("failed to write {}", path.display()))
 }
 
-fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
+fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         if let Some(mode) = mode {
             options.mode(mode);
         }
@@ -210,7 +230,9 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
     #[cfg(not(unix))]
     {
         let _ = mode;
-        let mut file = std::fs::File::create(path)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = options.open(path)?;
         file.write_all(contents)?;
         file.sync_all()?;
         Ok(())
@@ -632,6 +654,23 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[cfg(unix)]
+    #[test]
+    fn write_file_does_not_follow_a_preexisting_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, b"original").unwrap();
+        let tmp = dir.path().join("tmp");
+        symlink(&target, &tmp).unwrap();
+
+        let error = write_file(&tmp, b"new", None).unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"original");
+    }
+
     #[test]
     fn private_writes_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
