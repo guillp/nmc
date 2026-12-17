@@ -10,7 +10,7 @@ use anyhow::Result;
 
 use crate::cli::DownloadArgs;
 use crate::commands::nexus_client;
-use crate::lockfile::{LockFile, expected_archive_path};
+use crate::lockfile::{LockFile, cache_file_name, expected_archive_path};
 use crate::nexus::NexusClient;
 use crate::progress::{Collecting, Downloads};
 use crate::project::{LockedProject, Project};
@@ -65,7 +65,7 @@ fn update_lock_from_cache(
         for file in &mut locked_mod.files {
             util::validate_file_name(&file.file_name)?;
             let dir = downloads.join(mod_id.to_string());
-            let path = dir.join(&file.file_name);
+            let path = dir.join(cache_file_name(file.file_id, &file.file_name));
             if !path.is_file() {
                 continue;
             }
@@ -74,7 +74,7 @@ fn update_lock_from_cache(
                 anyhow::bail!("refusing to use symlinked cache archive {}", path.display());
             }
             let path = util::canonicalize_inside(&path, &dir)?;
-            let archive = expected_archive_path(mod_id, &file.file_name)
+            let archive = expected_archive_path(mod_id, file.file_id, &file.file_name)
                 .to_string_lossy()
                 .replace('\\', "/");
             if file.archive.as_deref() != Some(archive.as_str()) {
@@ -150,9 +150,8 @@ fn execute(
     let details = !crate::progress::enabled();
 
     let jobs: Vec<(&(u64, ResolvedFile), &bool)> = files.iter().zip(&cached).collect();
-    let results: Vec<Result<(std::path::PathBuf, bool)>> = util::parallel_map(
-        &jobs,
-        |((mod_id, file), cached)| {
+    let results: Vec<Result<(std::path::PathBuf, bool)>> =
+        util::parallel_map(&jobs, |((mod_id, file), cached)| {
             let path = resolve::download_file(
                 client,
                 game,
@@ -162,18 +161,8 @@ fn execute(
                 args.force,
                 Some(&progress),
             )?;
-            if let Some(expected) = &file.blake3 {
-                let actual = util::hash_file(&path)?;
-                if &actual != expected {
-                    anyhow::bail!(
-                        "{} failed checksum verification (expected {expected}, got {actual}); run `nmc download --force`",
-                        path.display()
-                    );
-                }
-            }
             Ok((path, **cached))
-        },
-    );
+        });
     let mut downloaded = 0;
     for (result, (_, file)) in results.into_iter().zip(files) {
         let (path, was_cached) = result?;
@@ -211,7 +200,10 @@ fn execute(
 
 /// Whether a file's archive is already on disk (and not being re-downloaded).
 fn is_cached(downloads_dir: &Path, mod_id: u64, file: &ResolvedFile, force: bool) -> Result<bool> {
-    Ok(!force && resolve::archive_path(&downloads_dir.join(mod_id.to_string()), file)?.exists())
+    let dir = downloads_dir.join(mod_id.to_string());
+    let current = resolve::archive_path(&dir, file)?;
+    let legacy_usable = file.blake3.is_some() && dir.join(&file.file_name).is_file();
+    Ok(!force && (current.exists() || legacy_usable))
 }
 
 /// Whether the locked project has files that still need downloading.
@@ -223,7 +215,9 @@ fn has_pending_work(lock: &LockFile, downloads_dir: &Path, force: bool) -> Resul
         let dir = downloads_dir.join(locked_mod.id.to_string());
         for file in &locked_mod.files {
             util::validate_file_name(&file.file_name)?;
-            if force || !dir.join(&file.file_name).exists() {
+            let current = dir.join(cache_file_name(file.file_id, &file.file_name));
+            let legacy_usable = file.blake3.is_some() && dir.join(&file.file_name).is_file();
+            if force || (!current.exists() && !legacy_usable) {
                 return Ok(true);
             }
         }
@@ -399,7 +393,7 @@ mod tests {
         // Missing archive -> work to do.
         assert!(has_pending_work(&lock, &downloads_dir, false).unwrap());
         // Present archive -> nothing to download, so no credentials needed.
-        std::fs::write(downloads.join("x.zip"), b"x").unwrap();
+        std::fs::write(downloads.join("1-x.zip"), b"x").unwrap();
         assert!(!has_pending_work(&lock, &downloads_dir, false).unwrap());
         // `--force` re-downloads everything.
         assert!(has_pending_work(&lock, &downloads_dir, true).unwrap());
@@ -410,7 +404,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let downloads = dir.path().join(".nmc/downloads/125");
         std::fs::create_dir_all(&downloads).unwrap();
-        std::fs::write(downloads.join("x.zip"), b"x").unwrap();
+        std::fs::write(downloads.join("1-x.zip"), b"x").unwrap();
         let mut locked = LockedProject {
             root: dir.path().to_path_buf(),
             lock: lock_with_file("x.zip"),
@@ -419,7 +413,7 @@ mod tests {
         let downloads_dir = dir.path().join(".nmc/downloads");
         assert!(update_lock_from_cache(&mut locked, &downloads_dir, false).unwrap());
         let file = &locked.lock.mods[0].files[0];
-        assert_eq!(file.archive.as_deref(), Some(".nmc/downloads/125/x.zip"));
+        assert_eq!(file.archive.as_deref(), Some(".nmc/downloads/125/1-x.zip"));
         let expected = blake3::hash(b"x").to_hex().to_string();
         assert_eq!(file.blake3.as_deref(), Some(expected.as_str()));
         // A second pass has nothing left to change.

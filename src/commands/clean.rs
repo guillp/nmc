@@ -1,6 +1,6 @@
 //! `nmc clean` — remove cached downloads that the project no longer needs.
 //!
-//! Archives live in `.nmc/downloads/{mod_id}/{file_name}`. When a lock file is
+//! Archives live in `.nmc/downloads/{mod_id}/{file_id}-{file_name}`. When a lock file is
 //! present its exact archive list is authoritative; without one, nmc keeps
 //! everything under a mod that is still in the project.
 
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use crate::cli::CleanArgs;
+use crate::lockfile::legacy_archive_path;
 use crate::project::Project;
 use crate::util;
 
@@ -127,6 +128,19 @@ fn build_keep(project: &Project) -> Keep {
                         let absolute = project.root.join(archive);
                         if let Ok(relative) = absolute.strip_prefix(project.downloads_dir()) {
                             paths.insert(relative.to_path_buf());
+                        }
+
+                        // A v4 lock can be written before its verified legacy
+                        // archive has been copied to the new file-id path.
+                        if file.blake3.is_some() && !absolute.exists() {
+                            let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
+                            let legacy_absolute = project.root.join(&legacy);
+                            if legacy_absolute.is_file()
+                                && let Ok(relative) =
+                                    legacy_absolute.strip_prefix(project.downloads_dir())
+                            {
+                                paths.insert(relative.to_path_buf());
+                            }
                         }
                     }
                 }

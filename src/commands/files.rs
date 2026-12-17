@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 
 use crate::archive;
 use crate::cli::FilesArgs;
-use crate::lockfile::Conflict;
+use crate::lockfile::{Conflict, cache_file_name};
 use crate::manifest::FileOptions;
 use crate::nexus::url;
 use crate::project::Project;
@@ -443,7 +443,7 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                 .map(|file| {
                     let path = match &file.archive {
                         Some(archive) => project.root.join(archive),
-                        None => dir.join(&file.file_name),
+                        None => dir.join(cache_file_name(file.file_id, &file.file_name)),
                     };
                     (file.file_id, path)
                 })

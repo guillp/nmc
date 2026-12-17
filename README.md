@@ -164,6 +164,9 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
   the archive files for each mod with their BLAKE3 checksums,
   and every file conflict with the mods involved and the winner.
 - **`.nmc/`** — local cache of downloaded archives (kept out of version control).
+  Current archives are named `<file_id>-<file_name>` so equal filenames from different
+  file versions cannot collide. Legacy v3 cache entries are reused only after their
+  locked BLAKE3 checksum matches, then copied to the new name without deleting the old file.
 
 ### Per-File Extraction Options
 

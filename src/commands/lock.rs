@@ -63,10 +63,11 @@ pub fn build_lock(
     download: bool,
 ) -> Result<LockFile> {
     let game = project.manifest.project.game.clone();
+    let old_lock = project.lock.as_ref();
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
 
     if download {
-        download_archives(client, &game, resolved_mods, &downloads_dir)?;
+        download_archives(client, &game, resolved_mods, &downloads_dir, old_lock)?;
     }
 
     // Progress by bytes: a count of files would race to the total while the few
@@ -91,7 +92,6 @@ pub fn build_lock(
     // multi-gigabyte archive uses the whole pool instead of one core — files are
     // walked one at a time rather than in parallel, since the parallelism now
     // lives inside each file.
-    let old_lock = project.lock.as_ref();
     let mut locked_mods: Vec<LockedMod> = Vec::with_capacity(resolved_mods.len());
     let mut contents: Vec<(u64, Vec<String>)> = Vec::new();
     for resolved in resolved_mods {
@@ -114,7 +114,7 @@ pub fn build_lock(
                 // Recorded even without downloading, so a later `nmc download`
                 // makes the lock directly extractable.
                 archive: Some(
-                    expected_archive_path(resolved.id, &file.file_name)
+                    expected_archive_path(resolved.id, file.file_id, &file.file_name)
                         .to_string_lossy()
                         .replace('\\', "/"),
                 ),
@@ -200,30 +200,47 @@ fn download_archives(
     game: &str,
     resolved_mods: &[ResolvedMod],
     downloads_dir: &Path,
+    old_lock: Option<&LockFile>,
 ) -> Result<()> {
+    let jobs: Vec<(u64, ResolvedFile)> = resolved_mods
+        .iter()
+        .flat_map(|resolved| {
+            resolved.files.iter().map(move |file| {
+                let mut file = file.clone();
+                file.blake3 = old_lock
+                    .and_then(|lock| lock.find_mod(resolved.id))
+                    .and_then(|locked| {
+                        locked
+                            .files
+                            .iter()
+                            .find(|candidate| candidate.file_id == file.file_id)
+                    })
+                    .and_then(|locked| locked.blake3.clone());
+                (resolved.id, file)
+            })
+        })
+        .collect();
+
     // Files already on disk are not part of the progress totals: counting them
     // would inflate the percentage and the speed.
     let mut files_total = 0u64;
     let mut total_bytes = 0u64;
-    for resolved in resolved_mods {
-        let dir = downloads_dir.join(resolved.id.to_string());
-        for file in &resolved.files {
-            if resolve::archive_path(&dir, file)?.exists() {
-                continue;
-            }
-            files_total += 1;
-            total_bytes += file.size.unwrap_or(0);
+    for (mod_id, file) in &jobs {
+        let dir = downloads_dir.join(mod_id.to_string());
+        let current_exists = resolve::archive_path(&dir, file)?.exists();
+        let legacy_usable =
+            file.blake3.is_some() && resolve::legacy_archive_path(&dir, file)?.is_file();
+        if current_exists || legacy_usable {
+            continue;
         }
+        files_total += 1;
+        total_bytes += file.size.unwrap_or(0);
     }
 
     if files_total > 0 {
         client.ensure_can_download()?;
     }
     let progress = Downloads::new(files_total, total_bytes);
-    let jobs: Vec<(u64, &ResolvedFile)> = resolved_mods
-        .iter()
-        .flat_map(|resolved| resolved.files.iter().map(move |file| (resolved.id, file)))
-        .collect();
     let results: Vec<Result<()>> = util::parallel_map(&jobs, |(mod_id, file)| {
         resolve::download_file(
             client,

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::FileOptions;
 use crate::util;
 
-pub const LOCK_VERSION: u32 = 3;
+pub const LOCK_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockFile {
@@ -104,8 +104,12 @@ impl LockFile {
                             locked_mod.id, file.file_id
                         )
                     })?;
-                    let expected = expected_archive_path(locked_mod.id, &file.file_name);
-                    if actual != expected {
+                    let expected =
+                        expected_archive_path(locked_mod.id, file.file_id, &file.file_name);
+                    let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
+                    let valid =
+                        actual == expected || (self.version < LOCK_VERSION && actual == legacy);
+                    if !valid {
                         bail!(
                             "archive path `{archive}` for mod {} file {} does not match `{}`",
                             locked_mod.id,
@@ -120,7 +124,18 @@ impl LockFile {
     }
 }
 
-pub fn expected_archive_path(mod_id: u64, file_name: &str) -> PathBuf {
+pub fn cache_file_name(file_id: u64, file_name: &str) -> String {
+    format!("{file_id}-{file_name}")
+}
+
+pub fn expected_archive_path(mod_id: u64, file_id: u64, file_name: &str) -> PathBuf {
+    Path::new(".nmc")
+        .join("downloads")
+        .join(mod_id.to_string())
+        .join(cache_file_name(file_id, file_name))
+}
+
+pub fn legacy_archive_path(mod_id: u64, file_name: &str) -> PathBuf {
     Path::new(".nmc")
         .join("downloads")
         .join(mod_id.to_string())
@@ -156,7 +171,7 @@ mod tests {
                     category: Some("MAIN".into()),
                     size: Some(1024),
                     blake3: Some("abc".into()),
-                    archive: Some(".nmc/downloads/10/mod.zip".into()),
+                    archive: Some(".nmc/downloads/10/99-mod.zip".into()),
                     options: FileOptions::default(),
                 }],
             }],
@@ -195,7 +210,19 @@ mod tests {
             .unwrap()
         }
 
-        assert!(lock("x.zip", ".nmc/downloads/125/x.zip").validate().is_ok());
+        assert!(
+            lock("x.zip", ".nmc/downloads/125/1-x.zip")
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            lock("x.zip", ".nmc/downloads/125/x.zip")
+                .validate()
+                .is_err()
+        );
+        let mut legacy = lock("x.zip", ".nmc/downloads/125/x.zip");
+        legacy.version = 3;
+        assert!(legacy.validate().is_ok());
         assert!(
             lock("../x.zip", ".nmc/downloads/125/../x.zip")
                 .validate()
@@ -204,7 +231,7 @@ mod tests {
         assert!(lock("x.zip", "../x.zip").validate().is_err());
         assert!(lock("x.zip", "/tmp/x.zip").validate().is_err());
         assert!(
-            lock("x.zip", ".nmc/downloads/125/other.zip")
+            lock("x.zip", ".nmc/downloads/125/1-other.zip")
                 .validate()
                 .is_err()
         );
