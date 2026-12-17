@@ -1,5 +1,6 @@
 //! `nmc remove` — remove a mod or a collection.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -21,6 +22,7 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
         if from_collection && !project.manifest.project.excluded_mods.contains(&id) {
             project.manifest.project.excluded_mods.push(id);
         }
+        prune_file_options(&mut project);
         project.save_manifest()?;
         println!("Removed mod {id}");
     } else {
@@ -36,8 +38,64 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
             .manifest
             .mods
             .retain(|entry| entry.direct || !entry.collections.is_empty());
+        prune_file_options(&mut project);
         project.save_manifest()?;
         println!("Removed collection `{target}`");
     }
     Ok(())
+}
+
+/// Drop extraction options for file ids no longer pinned by any mod.
+fn prune_file_options(project: &mut Project) {
+    let used: HashSet<u64> = project
+        .manifest
+        .mods
+        .iter()
+        .flat_map(|entry| entry.effective_file_ids())
+        .collect();
+    project
+        .manifest
+        .files
+        .retain(|file_id, _| used.contains(file_id));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::{FileOptions, Manifest, ModEntry, ProjectInfo};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn prune_drops_options_for_unpinned_files() {
+        let mut project = Project {
+            root: std::path::PathBuf::from("/tmp/x"),
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: vec![ModEntry {
+                    id: 1,
+                    name: None,
+                    version: None,
+                    direct: true,
+                    ordered: false,
+                    collections: Vec::new(),
+                    file_ids: vec![10],
+                    collection_files: BTreeMap::new(),
+                }],
+                files: BTreeMap::from([(10, FileOptions::default()), (20, FileOptions::default())]),
+            },
+            lock: None,
+        };
+
+        prune_file_options(&mut project);
+
+        assert!(project.manifest.files.contains_key(&10));
+        assert!(!project.manifest.files.contains_key(&20));
+    }
 }
