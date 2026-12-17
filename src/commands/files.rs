@@ -318,7 +318,19 @@ fn configure(
     archives: &[(u64, PathBuf)],
 ) -> Result<()> {
     let target = target_file_id(project, mod_id, args.file)?;
-    let Some((_, path)) = archives.iter().find(|(file_id, _)| *file_id == target) else {
+    let Some((_, path)) = archives
+        .iter()
+        .find(|(file_id, _)| *file_id == target)
+        // Without a lock the archive's file id is unknown; a single archive is
+        // unambiguous, so use it.
+        .or_else(|| {
+            if archives.len() == 1 {
+                archives.first()
+            } else {
+                None
+            }
+        })
+    else {
         bail!("no downloaded archive for file {target}; run `nmc download` first");
     };
 
@@ -434,10 +446,24 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                     (file.file_id, path)
                 })
                 .collect(),
-            None => match std::fs::read_dir(&dir) {
-                Ok(entries) => entries.flatten().map(|entry| (0, entry.path())).collect(),
-                Err(_) => Vec::new(),
-            },
+            None => {
+                // Without a lock, attach the manifest's file id when the mod has
+                // exactly one pinned file, so per-file options still apply.
+                let file_id = project
+                    .manifest
+                    .find_mod(mod_id)
+                    .map(|entry| entry.effective_file_ids())
+                    .filter(|ids| ids.len() == 1)
+                    .map(|ids| ids[0])
+                    .unwrap_or(0);
+                match std::fs::read_dir(&dir) {
+                    Ok(entries) => entries
+                        .flatten()
+                        .map(|entry| (file_id, entry.path()))
+                        .collect(),
+                    Err(_) => Vec::new(),
+                }
+            }
         };
 
     paths.retain(|(_, path)| path.is_file() && archive::detect(path).is_some());
