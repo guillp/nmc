@@ -1,5 +1,5 @@
 [package]
-name = "bg3mm"
+name = "nmc"
 version = "0.1.0"
 edition = "2024"
 description = "nmc — a package manager for NexusMods mods and collections"

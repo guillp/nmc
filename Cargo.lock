@@ -146,29 +146,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "bg3mm"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "clap",
- "dirs",
- "indicatif",
- "memmap2",
- "rayon",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "termtree",
- "thiserror",
- "toml",
- "unarc-rs",
- "url",
- "zip",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1221,6 +1198,29 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+]
+
+[[package]]
+name = "nmc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "clap",
+ "dirs",
+ "indicatif",
+ "memmap2",
+ "rayon",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "termtree",
+ "thiserror",
+ "toml",
+ "unarc-rs",
+ "url",
+ "zip",
 ]
 
 [[package]]
