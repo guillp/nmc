@@ -51,11 +51,11 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
             "--file requires --clear, --strip-levels, --add-level, or --ignore; it does not filter listing output"
         );
     }
-    let archives = archives_for(&project, mod_id);
+    let mut archives = archives_for(&project, mod_id);
 
     // Any directive flag turns this into a write.
     if configuring {
-        configure(&mut project, mod_id, &args, &archives)?;
+        configure(&mut project, mod_id, &args, &mut archives)?;
     }
 
     if archives.is_empty() {
@@ -324,12 +324,20 @@ fn configure(
     project: &mut Project,
     mod_id: u64,
     args: &FilesArgs,
-    archives: &[(u64, PathBuf)],
+    archives: &mut [(u64, PathBuf)],
 ) -> Result<()> {
+    validate_file_identities(project, mod_id, args.file, archives)?;
     let target = target_file_id(project, mod_id, args.file, archives)?;
-    let Some((_, path)) = archives.iter().find(|(file_id, _)| *file_id == target) else {
-        bail!("no downloaded archive for file {target}; run `nmc download` first");
+    let index = match archives.iter().position(|(file_id, _)| *file_id == target) {
+        Some(index) => index,
+        None if args.file.is_some() && archives.len() == 1 && archives[0].0 == 0 => {
+            // An explicit user assertion can identify one otherwise unknown archive.
+            archives[0].0 = target;
+            0
+        }
+        None => bail!("no downloaded archive for file {target}; run `nmc download` first"),
     };
+    let path = &archives[index].1;
 
     if args.clear {
         project.manifest.files.remove(&target);
@@ -383,6 +391,42 @@ fn configure(
         options.add_level.as_deref().unwrap_or("-"),
         options.ignore.join(", ")
     );
+    Ok(())
+}
+
+fn validate_file_identities(
+    project: &Project,
+    mod_id: u64,
+    requested: Option<u64>,
+    archives: &[(u64, PathBuf)],
+) -> Result<()> {
+    let manifest_pin = {
+        let ids = project
+            .manifest
+            .find_mod(mod_id)
+            .map(|entry| entry.effective_file_ids())
+            .unwrap_or_default();
+        (ids.len() == 1).then(|| ids[0])
+    };
+    for (archive_id, path) in archives {
+        let Some(actual) = cache_metadata::file_id(path) else {
+            continue;
+        };
+        if *archive_id != 0 && *archive_id != actual {
+            bail!(
+                "archive {} has conflicting file IDs {archive_id} and {actual}",
+                path.display()
+            );
+        }
+        for expected in [requested, manifest_pin].into_iter().flatten() {
+            if actual != expected {
+                bail!(
+                    "archive {} has file ID {actual}, conflicting with pinned ID {expected}",
+                    path.display()
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -483,11 +527,7 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                         .flatten()
                         .map(|entry| {
                             let path = entry.path();
-                            let file_id = if file_id == 0 {
-                                cache_metadata::file_id(&path).unwrap_or(0)
-                            } else {
-                                file_id
-                            };
+                            let file_id = cache_metadata::file_id(&path).unwrap_or(file_id);
                             (file_id, path)
                         })
                         .collect(),
@@ -609,6 +649,35 @@ mod tests {
         assert_eq!(archives.len(), 1);
         assert_eq!(archives[0].0, 42);
         assert_eq!(target_file_id(&project, 125, None, &archives).unwrap(), 42);
+    }
+
+    #[test]
+    fn conflicting_manifest_and_sidecar_ids_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = empty_project(dir.path().to_path_buf());
+        project.manifest = toml::from_str(
+            r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 125
+direct = true
+file_ids = [42]
+"#,
+        )
+        .unwrap();
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let archive = downloads.join("7-mod.zip");
+        std::fs::write(&archive, b"x").unwrap();
+        cache_metadata::write(&archive, 7).unwrap();
+
+        let archives = archives_for(&project, 125);
+        assert_eq!(archives[0].0, 7);
+        assert!(validate_file_identities(&project, 125, None, &archives).is_err());
+        assert!(validate_file_identities(&project, 125, Some(7), &archives).is_err());
     }
 
     #[test]

@@ -327,6 +327,41 @@ direct = true
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files"), "{manifest}");
 
+    let output = run(
+        &[
+            "files",
+            "1",
+            "--file",
+            "42",
+            "--strip-levels",
+            "1",
+            "--no-pager",
+        ],
+        dir.path(),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Data/foo.esp"), "{stdout}");
+    assert!(!stdout.contains("Wrapper/Data/foo.esp"), "{stdout}");
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(manifest.contains("[files.42]"), "{manifest}");
+
+    let output = run(
+        &["files", "1", "--file", "42", "--clear", "--no-pager"],
+        dir.path(),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(!manifest.contains("[files"), "{manifest}");
+
     std::fs::write(
         downloads.join("42-mod.zip.nmc.json"),
         serde_json::to_vec(&serde_json::json!({
