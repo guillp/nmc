@@ -346,13 +346,64 @@ fn print_direct(text: &str) -> Result<()> {
 
 /// Start the configured pager, or `None` when it cannot be spawned.
 fn spawn_pager(pager: &str) -> Option<std::process::Child> {
-    let mut parts = pager.split_whitespace();
-    let program = parts.next()?;
+    let args = split_command(pager);
+    let program = args.first()?;
     std::process::Command::new(program)
-        .args(parts)
+        .args(&args[1..])
         .stdin(std::process::Stdio::piped())
         .spawn()
         .ok()
+}
+
+/// Split a command line into arguments, honouring single and double quotes
+/// and backslash escapes (enough for `$PAGER` values like `less -R -F -X`).
+fn split_command(line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_arg = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    if let Some(next) = chars.next() {
+                        current.push(next);
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+            None => match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    in_arg = true;
+                }
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        current.push(next);
+                        in_arg = true;
+                    }
+                }
+                c if c.is_whitespace() => {
+                    if in_arg {
+                        args.push(std::mem::take(&mut current));
+                        in_arg = false;
+                    }
+                }
+                c => {
+                    current.push(c);
+                    in_arg = true;
+                }
+            },
+        }
+    }
+    if in_arg {
+        args.push(current);
+    }
+    args
 }
 
 #[cfg(test)]
@@ -454,6 +505,18 @@ mod tests {
         assert_eq!(
             resolve_path(Path::new("/base"), "~user/x"),
             std::path::PathBuf::from("/base/~user/x")
+        );
+    }
+
+    #[test]
+    fn split_command_honours_quotes() {
+        assert_eq!(
+            split_command("less -R -F -X"),
+            vec!["less", "-R", "-F", "-X"]
+        );
+        assert_eq!(
+            split_command("\"/path with spaces/pager\" --opt 'a b'"),
+            vec!["/path with spaces/pager", "--opt", "a b"]
         );
     }
 
