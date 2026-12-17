@@ -145,7 +145,12 @@ fn collect_stale(dir: &Path, base: &Path, keep: &Keep, out: &mut Vec<PathBuf>) -
         std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
     {
         let path = entry?.path();
-        if path.is_dir() {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            // Never follow a symlink out of the cache.
+            continue;
+        }
+        if metadata.is_dir() {
             collect_stale(&path, base, keep, out)?;
         } else {
             let relative = path.strip_prefix(base).unwrap_or(&path);
@@ -162,7 +167,10 @@ fn prune_empty_dirs(dir: &Path) -> Result<bool> {
     let mut empty = true;
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        if path.is_dir() {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            empty = false;
+        } else if metadata.is_dir() {
             if prune_empty_dirs(&path)? {
                 std::fs::remove_dir(&path)?;
                 crate::vlog!("removed empty directory {}", path.display());
@@ -194,6 +202,31 @@ mod tests {
         assert!(keep.contains(Path::new("125/anything.zip")));
         assert!(keep.contains(Path::new("125/nested/thing.7z")));
         assert!(!keep.contains(Path::new("999/anything.zip")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_stale_does_not_follow_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join("downloads");
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        let outside = external.join("keep.txt");
+        std::fs::write(&outside, b"keep").unwrap();
+        std::os::unix::fs::symlink(&external, downloads.join("link")).unwrap();
+
+        let mut stale = Vec::new();
+        collect_stale(
+            &downloads,
+            &downloads,
+            &Keep::Exact(HashSet::new()),
+            &mut stale,
+        )
+        .unwrap();
+
+        assert!(stale.is_empty());
+        assert!(outside.is_file());
     }
 
     #[test]
