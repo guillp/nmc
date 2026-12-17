@@ -3,13 +3,13 @@
 //! Extraction is driven entirely by the lock file: it records every archive,
 //! its path, and how to extract it, so this command works without `nmc.toml`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
 use crate::archive;
 use crate::cli::ExtractArgs;
-use crate::lockfile::LOCK_VERSION;
+use crate::lockfile::{LOCK_VERSION, LockedFile};
 use crate::progress::Collecting;
 use crate::project::{LockedProject, Project};
 use crate::util;
@@ -30,22 +30,18 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
         );
     }
 
-    let target = match &args.target {
-        Some(target) => util::resolve_path(&project.root, target),
-        None => project.target_dir(),
+    let total: u64 = lock.mods.iter().map(|m| m.files.len() as u64).sum();
+    let cache_root = if total == 0 {
+        None
+    } else {
+        Some(util::canonicalize_inside(
+            &project.root.join(Project::CACHE_DIR).join("downloads"),
+            &project.root,
+        )?)
     };
 
-    if args.clean && target.exists() {
-        ensure_safe_clean_target(&target, &project.root)?;
-        std::fs::remove_dir_all(&target)?;
-    }
-    std::fs::create_dir_all(&target)?;
-
-    let total: u64 = lock.mods.iter().map(|m| m.files.len() as u64).sum();
-    let progress = Collecting::new("Extracting archives", total);
-
-    // Mods are extracted in load order, so later mods overwrite earlier ones.
-    let mut extracted = 0;
+    // Preflight every input before creating or replacing the target.
+    let mut archives: Vec<(&LockedFile, PathBuf)> = Vec::new();
     for locked_mod in &lock.mods {
         for file in &locked_mod.files {
             let Some(archive_rel) = &file.archive else {
@@ -59,11 +55,11 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
-            let cache_root = util::canonicalize_inside(
-                &project.root.join(Project::CACHE_DIR).join("downloads"),
-                &project.root,
-            )?;
-            let path = util::canonicalize_inside(&path, &cache_root)?;
+            let path = if let Some(cache_root) = &cache_root {
+                util::canonicalize_inside(&path, cache_root)?
+            } else {
+                path
+            };
             if !args.no_verify
                 && let Some(expected) = &file.blake3
             {
@@ -75,17 +71,166 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
                     );
                 }
             }
-            progress.tick(&file.file_name);
-            archive::extract(&path, &target, &file.options)?;
-            extracted += 1;
+            archives.push((file, path));
         }
+    }
+
+    let requested_target = match &args.target {
+        Some(target) => util::resolve_path(&project.root, target),
+        None => project.target_dir(),
+    };
+    let target = normalize_target(&requested_target)?;
+    if target.exists() {
+        // Replacement is destructive even without `--clean`: the old directory
+        // is moved aside during the final swap.
+        ensure_safe_clean_target(&target, &project.root)?;
+    }
+    let target_existed = target.exists();
+    if target_existed && !std::fs::symlink_metadata(&target)?.is_dir() {
+        bail!("extraction target {} is not a directory", target.display());
+    }
+
+    let parent = target
+        .parent()
+        .context("extraction target has no parent directory")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".nmc-extract-")
+        .tempdir_in(parent)?;
+    if target_existed && !args.clean {
+        copy_directory(&target, staging.path())?;
+    }
+
+    let progress = Collecting::new("Extracting archives", total);
+    // Mods are extracted in load order, so later mods overwrite earlier ones.
+    for (file, path) in &archives {
+        progress.tick(&file.file_name);
+        archive::extract(path, staging.path(), &file.options)?;
     }
     progress.finish();
 
+    replace_target(staging, &target, target_existed)?;
     println!(
-        "Extracted {extracted} archive(s) into {}",
+        "Extracted {} archive(s) into {}",
+        archives.len(),
         util::sanitize(&target.display().to_string())
     );
+    Ok(())
+}
+
+fn normalize_target(target: &Path) -> Result<PathBuf> {
+    let parent = target
+        .parent()
+        .context("extraction target has no parent directory")?;
+    std::fs::create_dir_all(parent)
+        .with_context(|| format!("failed to create {}", parent.display()))?;
+    let parent = std::fs::canonicalize(parent)?;
+    let name = target
+        .file_name()
+        .context("extraction target has no final path component")?;
+    let normalized = parent.join(name);
+    if normalized.exists() {
+        let canonical = std::fs::canonicalize(&normalized)?;
+        if !canonical.is_dir() {
+            bail!(
+                "extraction target {} is not a directory",
+                canonical.display()
+            );
+        }
+        Ok(canonical)
+    } else {
+        if std::fs::symlink_metadata(&normalized).is_ok() {
+            bail!(
+                "extraction target {} is a dangling symlink",
+                normalized.display()
+            );
+        }
+        Ok(normalized)
+    }
+}
+
+fn copy_directory(source: &Path, dest: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let source_path = entry.path();
+        let dest_path = dest.join(entry.file_name());
+        let metadata = std::fs::symlink_metadata(&source_path)?;
+        if metadata.file_type().is_symlink() {
+            copy_symlink(&source_path, &dest_path)?;
+        } else if metadata.is_dir() {
+            std::fs::create_dir(&dest_path)?;
+            copy_directory(&source_path, &dest_path)?;
+        } else if metadata.is_file() {
+            std::fs::copy(&source_path, &dest_path)?;
+        } else {
+            bail!("cannot copy special file {}", source_path.display());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn copy_symlink(source: &Path, dest: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(std::fs::read_link(source)?, dest)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn copy_symlink(source: &Path, dest: &Path) -> Result<()> {
+    let target = std::fs::read_link(source)?;
+    if std::fs::metadata(source)?.is_dir() {
+        std::os::windows::fs::symlink_dir(target, dest)?;
+    } else {
+        std::os::windows::fs::symlink_file(target, dest)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn copy_symlink(source: &Path, _dest: &Path) -> Result<()> {
+    bail!("cannot copy symlink {} on this platform", source.display())
+}
+
+fn replace_target(staging: tempfile::TempDir, target: &Path, target_existed: bool) -> Result<()> {
+    let parent = target
+        .parent()
+        .context("extraction target has no parent directory")?;
+    if !target_existed {
+        std::fs::rename(staging.path(), target)?;
+        let _ = staging.keep();
+        return Ok(());
+    }
+
+    let backup = tempfile::Builder::new()
+        .prefix(".nmc-backup-")
+        .tempdir_in(parent)?;
+    let previous = backup.path().join("previous");
+    std::fs::rename(target, &previous)?;
+    if let Err(error) = std::fs::rename(staging.path(), target) {
+        return match std::fs::rename(&previous, target) {
+            Ok(()) => Err(error).with_context(|| {
+                format!(
+                    "failed to replace {}; the original was restored",
+                    target.display()
+                )
+            }),
+            Err(restore) => {
+                let previous = previous.display().to_string();
+                let _ = backup.keep();
+                Err(anyhow::Error::new(error).context(format!(
+                    "failed to replace {} and restore the original ({restore}); the original remains at {previous}",
+                    target.display()
+                )))
+            }
+        };
+    }
+    let _ = staging.keep();
+    let backup_path = backup.path().to_path_buf();
+    if let Err(error) = backup.close() {
+        eprintln!(
+            "warning: extraction succeeded but old target cleanup failed at {}: {error}",
+            backup_path.display()
+        );
+    }
     Ok(())
 }
 
@@ -116,12 +261,123 @@ fn ensure_safe_clean_target(target: &Path, project_root: &Path) -> Result<()> {
             target.display()
         );
     }
+    let cache = project_root.join(Project::CACHE_DIR);
+    if cache.starts_with(&target) {
+        bail!(
+            "refusing to clean {}: it contains the project cache",
+            target.display()
+        );
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+
+    fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, contents) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(contents).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    fn write_lock(root: &Path, files: &[(&str, &[u8])]) {
+        let downloads = root.join(Project::CACHE_DIR).join("downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let locked_files: Vec<serde_json::Value> = files
+            .iter()
+            .enumerate()
+            .map(|(index, (name, contents))| {
+                let file_id = index as u64 + 1;
+                let cache_name = format!("{file_id}-{name}");
+                std::fs::write(downloads.join(&cache_name), contents).unwrap();
+                serde_json::json!({
+                    "file_id": file_id,
+                    "name": *name,
+                    "file_name": *name,
+                    "blake3": blake3::hash(contents).to_hex().to_string(),
+                    "archive": format!(".nmc/downloads/125/{cache_name}")
+                })
+            })
+            .collect();
+        std::fs::write(
+            root.join(Project::LOCK),
+            serde_json::to_string(&serde_json::json!({
+                "version": LOCK_VERSION,
+                "generated_at": 0,
+                "game": "game",
+                "target": "mods",
+                "mods": [{
+                    "id": 125,
+                    "name": "mod",
+                    "files": locked_files
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn extract_args(clean: bool) -> ExtractArgs {
+        ExtractArgs {
+            target: None,
+            clean,
+            no_verify: false,
+        }
+    }
+
+    #[test]
+    fn failed_extraction_leaves_the_original_target_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(
+            dir.path(),
+            &[("good.zip", &good), ("bad.zip", b"not an archive")],
+        );
+        let target = dir.path().join("mods");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("old.txt"), b"old").unwrap();
+
+        assert!(run(extract_args(false), dir.path()).is_err());
+
+        assert_eq!(std::fs::read(target.join("old.txt")).unwrap(), b"old");
+        assert!(!target.join("new.txt").exists());
+    }
+
+    #[test]
+    fn successful_extraction_preserves_unrelated_files_without_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(dir.path(), &[("good.zip", &good)]);
+        let target = dir.path().join("mods");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("old.txt"), b"old").unwrap();
+
+        run(extract_args(false), dir.path()).unwrap();
+
+        assert_eq!(std::fs::read(target.join("old.txt")).unwrap(), b"old");
+        assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn successful_clean_extraction_replaces_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = zip_bytes(&[("new.txt", b"new")]);
+        write_lock(dir.path(), &[("good.zip", &good)]);
+        let target = dir.path().join("mods");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("old.txt"), b"old").unwrap();
+
+        run(extract_args(true), dir.path()).unwrap();
+
+        assert!(!target.join("old.txt").exists());
+        assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
+    }
 
     #[test]
     fn clean_refuses_dangerous_targets() {

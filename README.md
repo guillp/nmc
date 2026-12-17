@@ -233,6 +233,10 @@ Mods are extracted in load order, so when two mods ship the same path the later 
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
   Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update`
   can advance to a newer default; explicit file selections stay pinned.
+- Extraction preflights every archive and checksum, then works in a sibling
+  staging directory so a failure leaves the existing target untouched. Without
+  `--clean`, existing target contents are copied into staging first; ensure there
+  is enough free disk space for that temporary copy.
 - Archive extraction validates entry paths and refuses `..`/absolute paths,
   so archives cannot escape the target directory.
 - `.zip`, `.7z` and `.rar` are all read natively in pure Rust
