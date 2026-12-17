@@ -254,6 +254,28 @@ fn copy_symlink(source: &Path, _dest: &Path) -> Result<()> {
     bail!("cannot copy symlink {} on this platform", source.display())
 }
 
+#[cfg(unix)]
+fn make_owner_writable(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Ok(());
+    }
+    let mut permissions = metadata.permissions();
+    permissions.set_mode(permissions.mode() | 0o700);
+    std::fs::set_permissions(path, permissions)?;
+    for entry in std::fs::read_dir(path)? {
+        make_owner_writable(&entry?.path())?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn make_owner_writable(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
 fn replace_target(
     staging: tempfile::TempDir,
     target: &Path,
@@ -295,7 +317,13 @@ fn replace_target(
     }
     let _ = staging.keep();
     let backup_path = backup.path().to_path_buf();
-    if let Err(error) = backup.close() {
+    if let Err(error) = make_owner_writable(backup.path()) {
+        let _ = backup.keep();
+        eprintln!(
+            "warning: extraction succeeded but old target cleanup failed at {}; the backup was preserved: {error}",
+            backup_path.display()
+        );
+    } else if let Err(error) = backup.close() {
         eprintln!(
             "warning: extraction succeeded but old target cleanup failed at {}: {error}",
             backup_path.display()
@@ -534,6 +562,12 @@ mod tests {
         assert_eq!(mode(&old_file), 0o640);
         assert_eq!(std::fs::read(old_file).unwrap(), b"old");
         assert_eq!(std::fs::read(private.join("new.txt")).unwrap(), b"new");
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let name = entry.unwrap().file_name();
+            let name = name.to_string_lossy();
+            assert!(!name.starts_with(".nmc-backup-"), "leftover {name}");
+            assert!(!name.starts_with(".nmc-extract-"), "leftover {name}");
+        }
     }
 
     #[test]
