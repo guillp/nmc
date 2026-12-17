@@ -72,6 +72,9 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             println!("Added mod {id} ({})", crate::util::sanitize(&info.name));
         }
         Target::Collection { slug, .. } => {
+            if !args.file.is_empty() || !args.file_ids.is_empty() {
+                bail!("--file/--file-ids only apply to mods, not collections");
+            }
             let manifest = client
                 .collection(&slug)
                 .with_context(|| format!("could not load collection `{slug}`"))?;
