@@ -89,11 +89,17 @@ pub fn build_lock(
     // multi-gigabyte archive uses the whole pool instead of one core — files are
     // walked one at a time rather than in parallel, since the parallelism now
     // lives inside each file.
+    let old_lock = project.lock.as_ref();
     let mut locked_mods: Vec<LockedMod> = Vec::with_capacity(resolved_mods.len());
     let mut contents: Vec<(u64, Vec<String>)> = Vec::new();
     for resolved in resolved_mods {
         let mut files = Vec::with_capacity(resolved.files.len());
         for file in &resolved.files {
+            let dir = project.downloads_dir().join(resolved.id.to_string());
+            let path = resolve::archive_path(&dir, file);
+            let old_file = old_lock
+                .and_then(|lock| lock.find_mod(resolved.id))
+                .and_then(|locked| locked.files.iter().find(|f| f.file_id == file.file_id));
             let mut locked = LockedFile {
                 file_id: file.file_id,
                 name: file.name.clone(),
@@ -101,15 +107,16 @@ pub fn build_lock(
                 version: file.version.clone(),
                 category: file.category.clone(),
                 size: file.size,
-                blake3: None,
-                archive: None,
+                // Keep the previous checksum when we are not re-hashing.
+                blake3: old_file.and_then(|file| file.blake3.clone()),
+                // Recorded even without downloading, so a later `nmc download`
+                // makes the lock directly extractable.
+                archive: Some(project.relative(&path)),
                 url: file.url.clone(),
                 // Recorded so `nmc extract` can run from the lock alone.
                 options: project.manifest.effective_file_options(file.file_id),
             };
             if download {
-                let dir = project.downloads_dir().join(resolved.id.to_string());
-                let path = resolve::archive_path(&dir, file);
                 if let Some(hashing) = &hashing {
                     hashing.set_current(&hashing_label(&resolved.name, &file.file_name, file.size));
                 }
@@ -118,7 +125,6 @@ pub fn build_lock(
                         hashing.advance(bytes);
                     }
                 })?);
-                locked.archive = Some(project.relative(&path));
                 contents.push((resolved.id, archive::list(&path, &locked.options)?));
             }
             files.push(locked);
@@ -147,6 +153,24 @@ pub fn build_lock(
         })
         .collect();
 
+    // Without downloading we cannot recompute conflicts; keep the previous
+    // ones for mods that are still present rather than wiping them.
+    let conflicts = if download {
+        conflict::detect(&contents)
+    } else {
+        let present: std::collections::HashSet<u64> =
+            locked_mods.iter().map(|locked| locked.id).collect();
+        old_lock
+            .map(|lock| {
+                lock.conflicts
+                    .iter()
+                    .filter(|conflict| conflict.mods.iter().all(|id| present.contains(id)))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
     Ok(LockFile {
         version: LOCK_VERSION,
         generated_at: util::now_epoch(),
@@ -154,7 +178,7 @@ pub fn build_lock(
         target: project.manifest.project.target.clone(),
         collections,
         mods: locked_mods,
-        conflicts: conflict::detect(&contents),
+        conflicts,
     })
 }
 

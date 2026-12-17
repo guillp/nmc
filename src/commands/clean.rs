@@ -106,6 +106,21 @@ fn build_keep(project: &Project) -> Keep {
                 }
             }
             crate::vlog!("lock file references {} archive(s)", paths.len());
+            if paths.is_empty() {
+                // A lock written without archive paths (for example an old
+                // `--no-download` lock) must not make every cached file stale.
+                println!(
+                    "The lock file records no archive paths: keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
+                );
+                return Keep::ByMod(
+                    project
+                        .manifest
+                        .mods
+                        .iter()
+                        .map(|entry| entry.id.to_string())
+                        .collect(),
+                );
+            }
             Keep::Exact(paths)
         }
         None => {
@@ -179,5 +194,67 @@ mod tests {
         assert!(keep.contains(Path::new("125/anything.zip")));
         assert!(keep.contains(Path::new("125/nested/thing.7z")));
         assert!(!keep.contains(Path::new("999/anything.zip")));
+    }
+
+    #[test]
+    fn a_lock_without_archive_paths_falls_back_to_by_mod() {
+        use crate::lockfile::{LOCK_VERSION, LockFile, LockedFile, LockedMod};
+        use crate::manifest::{Manifest, ModEntry, ProjectInfo};
+        use std::collections::BTreeMap;
+
+        let project = Project {
+            root: PathBuf::from("/tmp/x"),
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: vec![ModEntry {
+                    id: 125,
+                    name: None,
+                    version: None,
+                    direct: true,
+                    ordered: false,
+                    collections: Vec::new(),
+                    file_ids: Vec::new(),
+                    collection_files: BTreeMap::new(),
+                }],
+                files: BTreeMap::new(),
+            },
+            lock: Some(LockFile {
+                version: LOCK_VERSION,
+                generated_at: 0,
+                game: "g".into(),
+                target: None,
+                collections: Vec::new(),
+                mods: vec![LockedMod {
+                    id: 125,
+                    name: "m".into(),
+                    version: None,
+                    collections: Vec::new(),
+                    files: vec![LockedFile {
+                        file_id: 1,
+                        name: "f".into(),
+                        file_name: "x.zip".into(),
+                        version: None,
+                        category: None,
+                        size: None,
+                        blake3: None,
+                        archive: None,
+                        url: None,
+                        options: Default::default(),
+                    }],
+                }],
+                conflicts: Vec::new(),
+            }),
+        };
+
+        let keep = build_keep(&project);
+        assert!(keep.contains(Path::new("125/x.zip")));
+        assert!(!keep.contains(Path::new("999/x.zip")));
     }
 }
