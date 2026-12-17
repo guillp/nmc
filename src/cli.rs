@@ -237,16 +237,16 @@ pub struct ConfigArgs {
 pub enum ConfigCommand {
     /// Store a NexusMods API key in the global config
     SetKey {
-        /// Your personal API key
-        key: String,
+        /// Your personal API key (omit to read it from stdin)
+        key: Option<String>,
         /// Save the key without validating it against the NexusMods API
         #[arg(short = 'n', long)]
         no_check: bool,
     },
     /// Store the www.nexusmods.com session cookie used for non-premium downloads
     SetCookie {
-        /// The whole cookie string (e.g. `nexusmods_session=…; cf_clearance=…`)
-        cookie: String,
+        /// The whole cookie string (e.g. `nexusmods_session=…; cf_clearance=…`); omit to read it from stdin
+        cookie: Option<String>,
         /// Save the cookie without verifying it against www.nexusmods.com
         #[arg(short = 'n', long)]
         no_check: bool,

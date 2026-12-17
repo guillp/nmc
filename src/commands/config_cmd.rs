@@ -11,10 +11,7 @@ use crate::util;
 pub fn run(args: ConfigArgs) -> Result<()> {
     match args.command {
         ConfigCommand::SetKey { key, no_check } => {
-            let key = key.trim().to_string();
-            if key.is_empty() {
-                bail!("the API key is empty");
-            }
+            let key = read_secret(key, "NexusMods API key: ", "the API key is empty")?;
             let mut config = Config::load()?;
 
             let verified = if no_check {
@@ -40,10 +37,11 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             println!("API key saved to {} ({status})", Config::path()?.display());
         }
         ConfigCommand::SetCookie { cookie, no_check } => {
-            let cookie = cookie.trim().to_string();
-            if cookie.is_empty() {
-                bail!("the cookie string is empty");
-            }
+            let cookie = read_secret(
+                cookie,
+                "NexusMods session cookie: ",
+                "the cookie string is empty",
+            )?;
             let mut config = Config::load()?;
 
             let verified = if no_check {
@@ -130,4 +128,27 @@ pub fn run(args: ConfigArgs) -> Result<()> {
         ConfigCommand::Path => println!("{}", Config::path()?.display()),
     }
     Ok(())
+}
+
+/// Take a secret from the argument, or read it from stdin when omitted so it
+/// does not end up in shell history or the process list.
+fn read_secret(value: Option<String>, prompt: &str, empty_message: &str) -> Result<String> {
+    let raw = match value {
+        Some(value) => value,
+        None => {
+            use std::io::IsTerminal;
+            if std::io::stdin().is_terminal() {
+                util::prompt(prompt)?
+            } else {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+                text
+            }
+        }
+    };
+    let secret = raw.trim().to_string();
+    if secret.is_empty() {
+        bail!("{empty_message}");
+    }
+    Ok(secret)
 }
