@@ -386,7 +386,11 @@ fn configure(
         }
     }
 
-    project.manifest.files.insert(target, options.clone());
+    if options.is_default() {
+        project.manifest.files.remove(&target);
+    } else {
+        project.manifest.files.insert(target, options.clone());
+    }
     project.save_manifest()?;
     println!(
         "Updated extraction options for file {target}: strip_levels = {}, add_level = {}, ignore = [{}]",
