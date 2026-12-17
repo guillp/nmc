@@ -278,7 +278,6 @@ mod tests {
                         size: None,
                         blake3: None,
                         archive: None,
-                        url: None,
                         options: Default::default(),
                     }],
                 }],

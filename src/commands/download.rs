@@ -246,7 +246,6 @@ fn collect_from_lock(lock: &LockFile) -> Targets {
                     version: file.version.clone(),
                     category: file.category.clone(),
                     size: file.size,
-                    url: file.url.clone(),
                     blake3: file.blake3.clone(),
                 },
             ));
@@ -305,7 +304,6 @@ mod tests {
                 version: None,
                 category: None,
                 size,
-                url: None,
                 blake3: None,
             },
         )
@@ -356,7 +354,6 @@ mod tests {
                     size: None,
                     blake3: None,
                     archive: None,
-                    url: None,
                     options: FileOptions::default(),
                 }],
             }],

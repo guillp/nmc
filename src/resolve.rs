@@ -18,7 +18,6 @@ pub struct ResolvedFile {
     pub version: Option<String>,
     pub category: Option<String>,
     pub size: Option<u64>,
-    pub url: Option<String>,
     /// Expected BLAKE3 checksum, when known from the lock file.
     pub blake3: Option<String>,
 }
@@ -82,7 +81,6 @@ fn to_resolved(file: &ModFile, mod_id: u64) -> ResolvedFile {
         version: file.version.clone().or_else(|| file.mod_version.clone()),
         category: file.category_name.clone(),
         size: file.size,
-        url: None,
         blake3: None,
     }
 }

@@ -112,7 +112,6 @@ pub fn build_lock(
                 // Recorded even without downloading, so a later `nmc download`
                 // makes the lock directly extractable.
                 archive: Some(project.relative(&path)),
-                url: file.url.clone(),
                 // Recorded so `nmc extract` can run from the lock alone.
                 options: project.manifest.effective_file_options(file.file_id),
             };

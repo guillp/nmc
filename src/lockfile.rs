@@ -61,8 +61,6 @@ pub struct LockedFile {
     /// Path to the downloaded archive, relative to the project root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
     /// How to extract this archive. Recorded here so `nmc extract` needs only
     /// the lock file, not the manifest.
     #[serde(default, skip_serializing_if = "FileOptions::is_default")]
@@ -116,7 +114,6 @@ mod tests {
                     size: Some(1024),
                     blake3: Some("abc".into()),
                     archive: Some(".nmc/downloads/10/mod.zip".into()),
-                    url: None,
                     options: FileOptions::default(),
                 }],
             }],
@@ -144,7 +141,6 @@ mod tests {
             size: None,
             blake3: None,
             archive: None,
-            url: None,
             options: FileOptions {
                 strip_levels: 1,
                 add_level: Some("Data".into()),
