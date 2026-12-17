@@ -241,7 +241,18 @@ direct = true
         String::from_utf8_lossy(&output.stderr)
     );
 
+    for args in [vec!["show", "--no-pager"], vec!["update", "--check"]] {
+        let output = run(&args, dir.path());
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("does not match"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     let output = run(&["show", "--json", "--no-pager"], dir.path());
+    assert!(output.status.success());
     let manifest: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let mods = manifest["mods"].as_array().unwrap();
     assert_eq!(mods.len(), 1);

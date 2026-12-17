@@ -11,6 +11,10 @@ use crate::project::Project;
 
 pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
+    if args.check {
+        // The comparison below uses locked file IDs as its baseline.
+        project.ensure_lock_current()?;
+    }
     // `update`'s job is to find new versions, so it must not trust the cache.
     let client = nexus_client_refreshed()?;
 

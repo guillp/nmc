@@ -47,6 +47,9 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
         let _ = writeln!(out, "  (none)");
         return util::page(&out);
     }
+    // Locked versions are shown below; never present them as current when the
+    // manifest has changed. JSON output above reads only the manifest.
+    project.ensure_lock_current()?;
 
     let client = if args.optional || args.files {
         Some(nexus_client()?)
