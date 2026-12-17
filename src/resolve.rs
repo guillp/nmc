@@ -299,6 +299,32 @@ mod tests {
         assert!(canonical.starts_with(dir.path().join(Project::CACHE_DIR)));
     }
 
+    fn api_file(file_id: u64, uploaded_timestamp: i64) -> ModFile {
+        ModFile {
+            file_id,
+            name: format!("file {file_id}"),
+            version: None,
+            category_id: None,
+            category_name: Some("MAIN".into()),
+            is_primary: false,
+            size: None,
+            file_name: Some(format!("{file_id}.zip")),
+            uploaded_timestamp: Some(uploaded_timestamp),
+            mod_version: None,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn unpinned_files_follow_the_newest_main_but_explicit_pins_stay_fixed() {
+        let files = vec![api_file(100, 1), api_file(101, 2)];
+
+        let default = choose_files(&files, &[]).unwrap();
+        assert_eq!(default[0].file_id, 101);
+        let pinned = choose_files(&files, &[100]).unwrap();
+        assert_eq!(pinned[0].file_id, 100);
+    }
+
     fn resolved_file(file_id: u64, checksum: Option<String>) -> ResolvedFile {
         ResolvedFile {
             file_id,

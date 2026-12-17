@@ -31,13 +31,8 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             let info = client
                 .mod_info(&game, id)
                 .with_context(|| format!("could not load mod {id}"))?;
-            let files = client
-                .mod_files(&game, id)
-                .with_context(|| format!("could not list files for mod {id}"))?
-                .files;
-
-            // File ids come from the URL, `--file` or `--file-ids`; when none
-            // are given, pin the mod's single mandatory (primary) file.
+            // Only explicit URL/`--file`/`--file-ids` selections are pinned.
+            // An implicit default stays unpinned so `update` can advance it.
             let mut file_ids = args.file.clone();
             file_ids.extend(args.file_ids.iter().copied());
             if let Some(file_id) = file_id {
@@ -47,15 +42,19 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             file_ids.retain(|file_id| seen.insert(*file_id));
 
             if file_ids.is_empty() {
+                let files = client
+                    .mod_files(&game, id)
+                    .with_context(|| format!("could not list files for mod {id}"))?
+                    .files;
                 // The GraphQL `primary` field is always 0 in practice; the
-                // mandatory files are the MAIN ones.
+                // mandatory files are the MAIN ones. A single MAIN file needs
+                // no pin, while an ambiguous set still requires an explicit choice.
                 let mandatory: Vec<&ModFile> = files
                     .iter()
                     .filter(|file| file.is_primary || file.category_name.as_deref() == Some("MAIN"))
                     .collect();
                 match mandatory.as_slice() {
-                    [] => {}
-                    [only] => file_ids.push(only.file_id),
+                    [] | [_] => {}
                     many => bail!(
                         "mod {id} has {} mandatory files; choose with `--file-ids`: {}",
                         many.len(),

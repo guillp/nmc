@@ -231,6 +231,8 @@ Mods are extracted in load order, so when two mods ship the same path the later 
 - A mod can resolve to several archives: every pinned file id
   (collections pin the exact files they were built against),
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
+  Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update`
+  can advance to a newer default; explicit file selections stay pinned.
 - Archive extraction validates entry paths and refuses `..`/absolute paths,
   so archives cannot escape the target directory.
 - `.zip`, `.7z` and `.rar` are all read natively in pure Rust
