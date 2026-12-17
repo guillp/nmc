@@ -165,15 +165,13 @@ fn execute(
             downloaded += 1;
         }
         if details {
-            let hash = util::hash_file(&path)?;
             let size = file
                 .size
                 .unwrap_or_else(|| std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0));
             println!(
-                "  {} ({}) blake3:{}",
+                "  {} ({})",
                 util::sanitize(&file.file_name),
-                util::human_size(size),
-                &hash[..12]
+                util::human_size(size)
             );
         }
     }
