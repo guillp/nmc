@@ -158,6 +158,8 @@ pub struct NexusClient {
     /// Whether the API download-link endpoint is usable. `None` until the first
     /// attempt; once it fails we stop trying and use the website for every file.
     api_downloads: Mutex<Option<bool>>,
+    /// Serializes the first API download-link probe.
+    api_probe: Mutex<()>,
     /// Optional on-disk cache of mod metadata.
     cache: Option<cache::ModCache>,
     /// When set, ignore the cache and re-fetch (used by `update`).
@@ -213,6 +215,7 @@ impl NexusClient {
             cookies,
             game_ids: Mutex::new(HashMap::new()),
             api_downloads: Mutex::new(None),
+            api_probe: Mutex::new(()),
             cache: None,
             refresh: false,
         })
@@ -644,31 +647,76 @@ impl NexusClient {
     /// for a doomed API call each time. Other failures (a missing file, a
     /// network error) are per-file and are reported as-is.
     pub fn download_url(&self, game: &str, mod_id: u64, file_id: u64) -> Result<DownloadSource> {
-        if self.api_downloads_available() == Some(false) {
-            return self.web_download_url_for(
-                game,
-                file_id,
-                "the API download links are unavailable",
-            );
-        }
-        match self.download_links(game, mod_id, file_id) {
-            Ok(links) => {
-                self.set_api_downloads_available(true);
-                match links.into_iter().next() {
-                    Some(link) => Ok(DownloadSource {
-                        url: link.uri,
-                        via_web: false,
-                    }),
-                    None => self.web_download_url_for(
-                        game,
-                        file_id,
-                        "the API returned no download link",
-                    ),
-                }
+        match self.api_downloads_available() {
+            Some(false) => {
+                return self.web_download_url_for(
+                    game,
+                    file_id,
+                    "the API download links are unavailable",
+                );
             }
+            Some(true) => return self.api_download_url(game, mod_id, file_id),
+            None => {}
+        }
+        // Serialize the first probe so concurrent downloads do not all hit the
+        // API endpoint before its availability is known.
+        let _probe = self
+            .api_probe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match self.api_downloads_available() {
+            Some(false) => {
+                drop(_probe);
+                return self.web_download_url_for(
+                    game,
+                    file_id,
+                    "the API download links are unavailable",
+                );
+            }
+            Some(true) => {
+                drop(_probe);
+                return self.api_download_url(game, mod_id, file_id);
+            }
+            None => {}
+        }
+        let result = self.download_links(game, mod_id, file_id);
+        match &result {
+            Ok(_) => self.set_api_downloads_available(true),
+            Err(error) if is_auth_error(error) => self.set_api_downloads_available(false),
+            Err(_) => {}
+        }
+        drop(_probe);
+        self.finish_download_url(game, file_id, result)
+    }
+
+    fn api_download_url(&self, game: &str, mod_id: u64, file_id: u64) -> Result<DownloadSource> {
+        let result = self.download_links(game, mod_id, file_id);
+        if let Err(error) = &result
+            && is_auth_error(error)
+        {
+            self.set_api_downloads_available(false);
+        }
+        self.finish_download_url(game, file_id, result)
+    }
+
+    fn finish_download_url(
+        &self,
+        game: &str,
+        file_id: u64,
+        result: Result<Vec<DownloadLink>>,
+    ) -> Result<DownloadSource> {
+        match result {
+            Ok(links) => match links.into_iter().next() {
+                Some(link) => Ok(DownloadSource {
+                    url: link.uri,
+                    via_web: false,
+                }),
+                None => {
+                    self.web_download_url_for(game, file_id, "the API returned no download link")
+                }
+            },
             Err(error) => {
                 if is_auth_error(&error) {
-                    self.set_api_downloads_available(false);
                     self.web_download_url_for(game, file_id, &format!("{error}"))
                 } else {
                     Err(error)
