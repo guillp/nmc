@@ -154,7 +154,13 @@ pub fn atomic_write_private(path: &Path, contents: &[u8]) -> Result<()> {
 }
 
 fn atomic_write_with_mode(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
-    let tmp = path.with_extension("nmc-tmp");
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "nmc".to_string());
+    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{name}.{}.{unique}.nmc-tmp", std::process::id()));
     write_file(&tmp, contents, mode)
         .with_context(|| format!("failed to write {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
@@ -172,6 +178,7 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
         }
         let mut file = options.open(path)?;
         file.write_all(contents)?;
+        file.sync_all()?;
         if let Some(mode) = mode {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
         }
@@ -180,7 +187,9 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
     #[cfg(not(unix))]
     {
         let _ = mode;
-        std::fs::write(path, contents)?;
+        let mut file = std::fs::File::create(path)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
         Ok(())
     }
 }
