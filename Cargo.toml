@@ -2,6 +2,7 @@
 name = "nmc"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 description = "nmc — a package manager for NexusMods mods and collections"
 license = "Apache-2.0"
 
