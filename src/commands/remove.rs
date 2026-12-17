@@ -17,18 +17,30 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
             bail!("mod {id} is not part of this project");
         };
         let from_collection = !entry.collections.is_empty();
+        let removed_files = mod_file_ids(&project, id);
         project.manifest.mods.retain(|m| m.id != id);
         // Remember the removal so a collection sync does not resurrect it.
         if from_collection && !project.manifest.project.excluded_mods.contains(&id) {
             project.manifest.project.excluded_mods.push(id);
         }
-        prune_file_options(&mut project);
+        prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
         println!("Removed mod {id}");
     } else {
         if project.manifest.find_collection(target).is_none() {
             bail!("collection `{target}` is not part of this project");
         }
+        let removed_files: HashSet<u64> = project
+            .manifest
+            .mods
+            .iter()
+            .filter(|entry| {
+                !entry.direct
+                    && !entry.collections.is_empty()
+                    && entry.collections.iter().all(|c| c == target)
+            })
+            .flat_map(|entry| mod_file_ids(&project, entry.id))
+            .collect();
         project.manifest.collections.retain(|c| c.slug != target);
         for entry in &mut project.manifest.mods {
             entry.collections.retain(|c| c != target);
@@ -38,25 +50,51 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
             .manifest
             .mods
             .retain(|entry| entry.direct || !entry.collections.is_empty());
-        prune_file_options(&mut project);
+        prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
         println!("Removed collection `{target}`");
     }
     Ok(())
 }
 
-/// Drop extraction options for file ids no longer pinned by any mod.
-fn prune_file_options(project: &mut Project) {
-    let used: HashSet<u64> = project
+/// File ids associated with a mod: its manifest pins plus the files recorded in
+/// the lock (which covers unpinned mods).
+fn mod_file_ids(project: &Project, mod_id: u64) -> HashSet<u64> {
+    let mut ids: HashSet<u64> = project
+        .manifest
+        .find_mod(mod_id)
+        .map(|entry| entry.effective_file_ids())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    if let Some(lock) = &project.lock
+        && let Some(locked) = lock.find_mod(mod_id)
+    {
+        ids.extend(locked.files.iter().map(|file| file.file_id));
+    }
+    ids
+}
+
+/// Drop extraction options for file ids that belonged to removed mods and are
+/// no longer used by any remaining mod.
+fn prune_file_options(project: &mut Project, removed: &HashSet<u64>) {
+    let mut used: HashSet<u64> = project
         .manifest
         .mods
         .iter()
         .flat_map(|entry| entry.effective_file_ids())
         .collect();
+    if let Some(lock) = &project.lock {
+        for locked in &lock.mods {
+            if project.manifest.find_mod(locked.id).is_some() {
+                used.extend(locked.files.iter().map(|file| file.file_id));
+            }
+        }
+    }
     project
         .manifest
         .files
-        .retain(|file_id, _| used.contains(file_id));
+        .retain(|file_id, _| !removed.contains(file_id) || used.contains(file_id));
 }
 
 #[cfg(test)]
@@ -66,7 +104,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn prune_drops_options_for_unpinned_files() {
+    fn prune_drops_options_for_removed_mods_only() {
         let mut project = Project {
             root: std::path::PathBuf::from("/tmp/x"),
             manifest: Manifest {
@@ -93,9 +131,42 @@ mod tests {
             lock: None,
         };
 
-        prune_file_options(&mut project);
+        prune_file_options(&mut project, &HashSet::from([20]));
 
         assert!(project.manifest.files.contains_key(&10));
         assert!(!project.manifest.files.contains_key(&20));
+    }
+
+    #[test]
+    fn prune_keeps_options_for_unpinned_mods() {
+        let mut project = Project {
+            root: std::path::PathBuf::from("/tmp/x"),
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: vec![ModEntry {
+                    id: 1,
+                    name: None,
+                    version: None,
+                    direct: true,
+                    ordered: false,
+                    collections: Vec::new(),
+                    file_ids: Vec::new(),
+                    collection_files: BTreeMap::new(),
+                }],
+                files: BTreeMap::from([(42, FileOptions::default())]),
+            },
+            lock: None,
+        };
+
+        prune_file_options(&mut project, &HashSet::from([20]));
+
+        assert!(project.manifest.files.contains_key(&42));
     }
 }
