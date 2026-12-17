@@ -359,10 +359,17 @@ fn ensure_safe_clean_target(target: &Path, project_root: &Path) -> Result<()> {
             target.display()
         );
     }
-    let cache = project_root.join(Project::CACHE_DIR);
+    let cache = std::fs::canonicalize(project_root.join(Project::CACHE_DIR))
+        .unwrap_or_else(|_| project_root.join(Project::CACHE_DIR));
     if cache.starts_with(&target) {
         bail!(
             "refusing to clean {}: it contains the project cache",
+            target.display()
+        );
+    }
+    if target.starts_with(&cache) {
+        bail!(
+            "refusing to clean {}: it is inside the project cache",
             target.display()
         );
     }
@@ -583,6 +590,17 @@ mod tests {
         assert!(ensure_safe_clean_target(dir.path(), &project).is_err());
         assert!(ensure_safe_clean_target(&project.join(".."), &project).is_err());
         assert!(ensure_safe_clean_target(Path::new("/"), &project).is_err());
+    }
+
+    #[test]
+    fn clean_refuses_targets_inside_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let downloads = project.join(Project::CACHE_DIR).join("downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+
+        assert!(ensure_safe_clean_target(&downloads, &project).is_err());
+        assert!(ensure_safe_clean_target(&project.join(Project::CACHE_DIR), &project).is_err());
     }
 
     #[cfg(unix)]
