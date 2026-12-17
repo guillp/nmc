@@ -68,8 +68,9 @@ nmc download
 
 The environment variable takes precedence over the stored value.
 The cookie is sent only to `https://www.nexusmods.com` for session verification and
-applicable web download requests. Web downloads and every redirect must use HTTPS
-NexusMods hosts; cross-origin redirects strip the cookie, and it is never sent to a CDN.
+applicable web download requests. Web downloads and every redirect must use HTTPS on
+approved NexusMods or Nexus CDN hosts; cross-origin redirects strip the cookie, and it is
+never sent to a CDN.
 
 `nmc config set-cookie` verifies the cookie before saving it:
 it loads the NexusMods homepage with the cookie and only stores it if you are signed in.

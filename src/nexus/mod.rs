@@ -53,7 +53,11 @@ fn validate_web_download_url(url: &Url) -> Result<()> {
         bail!("web download URLs cannot contain user information: {url}");
     }
     let host = url.host_str().context("web download URL has no host")?;
-    if host != "nexusmods.com" && !host.ends_with(".nexusmods.com") {
+    if host != "nexusmods.com"
+        && !host.ends_with(".nexusmods.com")
+        && host != "nexus-cdn.com"
+        && !host.ends_with(".nexus-cdn.com")
+    {
         bail!("web download host is not approved: {host}");
     }
     if url.port_or_known_default() != Some(443) {
@@ -885,9 +889,11 @@ mod tests {
     fn web_downloads_require_https_nexus_hosts() {
         assert!(parse_download_url("https://www.nexusmods.com/download", true).is_ok());
         assert!(parse_download_url("https://file-server.nexusmods.com/file", true).is_ok());
+        assert!(parse_download_url("https://supporter-files.nexus-cdn.com/file", true).is_ok());
         assert!(parse_download_url("http://www.nexusmods.com/download", true).is_err());
         assert!(parse_download_url("https://example.com/file", true).is_err());
         assert!(parse_download_url("https://evilnexusmods.com/file", true).is_err());
+        assert!(parse_download_url("https://evilnexus-cdn.com/file", true).is_err());
         assert!(parse_download_url("https://www.nexusmods.com:444/download", true).is_err());
         assert!(parse_download_url("https://user@www.nexusmods.com/download", true).is_err());
         assert!(parse_download_url("https://cdn.example.com/file", false).is_ok());
@@ -902,6 +908,7 @@ mod tests {
         for url in [
             "https://nexusmods.com/download",
             "https://file-server.nexusmods.com/file",
+            "https://supporter-files.nexus-cdn.com/file",
             "https://www.nexusmods.com:444/download",
             "http://www.nexusmods.com/download",
             "https://user@www.nexusmods.com/download",
