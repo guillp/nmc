@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::archive;
+use crate::cache as cache_metadata;
 use crate::cli::FilesArgs;
 use crate::lockfile::{CACHE_ID_LOCK_VERSION, Conflict, cache_file_name};
 use crate::manifest::FileOptions;
@@ -326,19 +327,7 @@ fn configure(
     archives: &[(u64, PathBuf)],
 ) -> Result<()> {
     let target = target_file_id(project, mod_id, args.file, archives)?;
-    let Some((_, path)) = archives
-        .iter()
-        .find(|(file_id, _)| *file_id == target)
-        // Without a lock the archive's file id is unknown; a single archive is
-        // unambiguous, so use it.
-        .or_else(|| {
-            if archives.len() == 1 {
-                archives.first()
-            } else {
-                None
-            }
-        })
-    else {
+    let Some((_, path)) = archives.iter().find(|(file_id, _)| *file_id == target) else {
         bail!("no downloaded archive for file {target}; run `nmc download` first");
     };
 
@@ -419,30 +408,18 @@ fn target_file_id(
         _ => bail!("mod {mod_id} has several files; pass --file <id>"),
     }
 
-    let mut archive_ids: Vec<u64> = archives
-        .iter()
-        .map(|(file_id, _)| *file_id)
-        .filter(|file_id| *file_id != 0)
-        .collect();
+    if archives.iter().any(|(file_id, _)| *file_id == 0) {
+        bail!(
+            "mod {mod_id} has an archive with unknown file identity; pass --file <id> or run `nmc lock`"
+        );
+    }
+    let mut archive_ids: Vec<u64> = archives.iter().map(|(file_id, _)| *file_id).collect();
     archive_ids.sort_unstable();
     archive_ids.dedup();
     if let [only] = archive_ids.as_slice() {
         return Ok(*only);
     }
-    if archives.len() == 1
-        && let Some(file_id) = cache_file_id(&archives[0].1)
-    {
-        return Ok(file_id);
-    }
     bail!("mod {mod_id} has no pinned file or unambiguous downloaded archive; pass --file <id>")
-}
-
-fn cache_file_id(path: &Path) -> Option<u64> {
-    let (id, rest) = path.file_name()?.to_str()?.split_once('-')?;
-    if rest.is_empty() {
-        return None;
-    }
-    id.parse().ok()
 }
 
 /// `strip_levels` must leave something behind for every entry.
@@ -507,7 +484,7 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                         .map(|entry| {
                             let path = entry.path();
                             let file_id = if file_id == 0 {
-                                cache_file_id(&path).unwrap_or(0)
+                                cache_metadata::file_id(&path).unwrap_or(0)
                             } else {
                                 file_id
                             };
@@ -602,15 +579,36 @@ mod tests {
         assert_eq!(target_file_id(&project, 125, None, &locked).unwrap(), 42);
 
         let cached = vec![(0, PathBuf::from("/tmp/42-mod.zip"))];
-        assert_eq!(target_file_id(&project, 125, None, &cached).unwrap(), 42);
+        assert!(target_file_id(&project, 125, None, &cached).is_err());
 
         let legacy = vec![(0, PathBuf::from("/tmp/mod.zip"))];
         assert!(target_file_id(&project, 125, None, &legacy).is_err());
+        let mixed = vec![
+            (42, PathBuf::from("/tmp/42-mod.zip")),
+            (0, PathBuf::from("/tmp/legacy.zip")),
+        ];
+        assert!(target_file_id(&project, 125, None, &mixed).is_err());
         let multiple = vec![
             (1, PathBuf::from("/tmp/1-a.zip")),
             (2, PathBuf::from("/tmp/2-b.zip")),
         ];
         assert!(target_file_id(&project, 125, None, &multiple).is_err());
+    }
+
+    #[test]
+    fn download_metadata_identifies_an_unpinned_cache_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = empty_project(dir.path().to_path_buf());
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let archive = downloads.join("42-mod.zip");
+        std::fs::write(&archive, b"x").unwrap();
+        cache_metadata::write(&archive, 42).unwrap();
+
+        let archives = archives_for(&project, 125);
+        assert_eq!(archives.len(), 1);
+        assert_eq!(archives[0].0, 42);
+        assert_eq!(target_file_id(&project, 125, None, &archives).unwrap(), 42);
     }
 
     #[test]

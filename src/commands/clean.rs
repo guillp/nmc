@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::cache as cache_metadata;
 use crate::cli::CleanArgs;
 use crate::lockfile::legacy_archive_path;
 use crate::project::Project;
@@ -119,6 +120,11 @@ fn ensure_downloads_root(project_root: &Path, downloads: &Path) -> Result<bool> 
     Ok(true)
 }
 
+fn keep_archive(paths: &mut HashSet<PathBuf>, relative: &Path) {
+    paths.insert(relative.to_path_buf());
+    paths.insert(cache_metadata::metadata_path(relative));
+}
+
 fn build_keep(project: &Project) -> Keep {
     match &project.lock {
         Some(lock) => {
@@ -128,10 +134,10 @@ fn build_keep(project: &Project) -> Keep {
                     if let Some(archive) = &file.archive {
                         let absolute = project.root.join(archive);
                         if let Ok(relative) = absolute.strip_prefix(project.downloads_dir()) {
-                            paths.insert(relative.to_path_buf());
+                            keep_archive(&mut paths, relative);
                         }
 
-                        // A v4 lock can be written before its verified legacy
+                        // A current lock can be written before its verified legacy
                         // archive has been copied to the new file-id path.
                         if file.blake3.is_some() && !absolute.exists() {
                             let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
@@ -140,13 +146,13 @@ fn build_keep(project: &Project) -> Keep {
                                 && let Ok(relative) =
                                     legacy_absolute.strip_prefix(project.downloads_dir())
                             {
-                                paths.insert(relative.to_path_buf());
+                                keep_archive(&mut paths, relative);
                             }
                         }
                     }
                 }
             }
-            crate::vlog!("lock file references {} archive(s)", paths.len());
+            crate::vlog!("lock file references {} cache path(s)", paths.len());
             if paths.is_empty() {
                 // A lock written without archive paths (for example an old
                 // `--no-download` lock) must not make every cached file stale.
@@ -228,6 +234,14 @@ fn prune_empty_dirs(dir: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keep_archive_includes_its_metadata_sidecar() {
+        let mut paths = HashSet::new();
+        keep_archive(&mut paths, Path::new("125/1-x.zip"));
+        assert!(paths.contains(Path::new("125/1-x.zip")));
+        assert!(paths.contains(Path::new("125/1-x.zip.nmc.json")));
+    }
 
     #[test]
     fn exact_keep_matches_paths() {

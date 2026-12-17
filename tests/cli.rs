@@ -291,7 +291,7 @@ fn nested_manifest_does_not_use_an_ancestor_lock() {
 }
 
 #[test]
-fn unpinned_mod_configuration_uses_the_cached_file_id() {
+fn unpinned_configuration_requires_trustworthy_file_identity() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("nmc.toml"),
@@ -323,6 +323,23 @@ direct = true
         &["files", "1", "--strip-levels", "1", "--no-pager"],
         dir.path(),
     );
+    assert!(!output.status.success());
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(!manifest.contains("[files"), "{manifest}");
+
+    std::fs::write(
+        downloads.join("42-mod.zip.nmc.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "file_id": 42,
+            "cache_name": "42-mod.zip"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let output = run(
+        &["files", "1", "--strip-levels", "1", "--no-pager"],
+        dir.path(),
+    );
 
     assert!(
         output.status.success(),
@@ -335,4 +352,20 @@ direct = true
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(manifest.contains("[files.42]"), "{manifest}");
     assert!(manifest.contains("strip_levels = 1"), "{manifest}");
+
+    let output = run(
+        &[
+            "files",
+            "1",
+            "--file",
+            "999",
+            "--strip-levels",
+            "1",
+            "--no-pager",
+        ],
+        dir.path(),
+    );
+    assert!(!output.status.success());
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(!manifest.contains("[files.999]"), "{manifest}");
 }

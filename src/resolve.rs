@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use cap_std::{ambient_authority, fs::Dir};
 
+use crate::cache;
 use crate::lockfile::cache_file_name;
 use crate::manifest::ModEntry;
 use crate::nexus::NexusClient;
@@ -292,13 +293,18 @@ pub fn download_file(
                     canonical.display()
                 )
             })?;
+            if file.blake3.is_some() {
+                cache::write(&canonical, file.file_id)?;
+            }
             crate::vlog!("using cached {}", canonical.display());
             return Ok(canonical);
         }
     } else if !force && let Some(expected) = file.blake3.as_deref() {
         let legacy = legacy_archive_path(&dest_dir, file)?;
         if legacy.exists() {
-            return copy_verified_legacy(&legacy, &dest, &dest_dir, expected);
+            let copied = copy_verified_legacy(&legacy, &dest, &dest_dir, expected)?;
+            cache::write(&copied, file.file_id)?;
+            return Ok(copied);
         }
     }
 
@@ -314,6 +320,7 @@ pub fn download_file(
         return Err(error);
     }
 
+    cache::write(&dest, file.file_id)?;
     Ok(dest)
 }
 
@@ -422,7 +429,8 @@ mod tests {
         let file = resolved_file(1, Some(blake3::hash(b"legacy").to_hex().to_string()));
 
         let copied = download_file(&client(), "game", 125, &file, &downloads, false, None).unwrap();
-        assert_eq!(std::fs::read(copied).unwrap(), b"legacy");
+        assert_eq!(std::fs::read(&copied).unwrap(), b"legacy");
+        assert_eq!(cache::file_id(&copied), Some(1));
         assert!(legacy.is_file());
 
         std::fs::remove_file(archive_path(&mod_dir, &file).unwrap()).unwrap();

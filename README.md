@@ -173,6 +173,9 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
   Current archives are named `<file_id>-<file_name>` so equal filenames from different
   file versions cannot collide. Legacy v3 cache entries are reused only after their
   locked BLAKE3 checksum matches, then copied to the new name without deleting the old file.
+  Verified downloads record a `.nmc.json` sidecar tying each archive to its file ID.
+  Configuration of an unpinned mod uses that metadata or lock data; ambiguous legacy
+  caches require `--file <id>` or a fresh `nmc lock` rather than guessing from filenames.
 
 ### Per-File Extraction Options
 
