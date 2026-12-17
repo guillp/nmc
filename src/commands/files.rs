@@ -539,7 +539,11 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
             }
         };
 
-    paths.retain(|(_, path)| path.is_file() && archive::detect(path).is_some());
+    paths.retain(|(_, path)| {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            && archive::detect(path).is_some()
+    });
     paths.sort_by(|a, b| a.1.cmp(&b.1));
     paths
 }
@@ -583,6 +587,30 @@ mod tests {
         assert_eq!(archives.len(), 1);
         assert!(archives[0].1.ends_with("a.zip"));
         assert!(archives_for(&project, 999).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archives_for_ignores_symlinked_archives() {
+        use std::io::Write;
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(".nmc/downloads/125");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let outside = dir.path().join("outside.zip");
+        {
+            let file = std::fs::File::create(&outside).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options: zip::write::SimpleFileOptions = Default::default();
+            writer.start_file("Data/foo.esp", options).unwrap();
+            writer.write_all(b"x").unwrap();
+            writer.finish().unwrap();
+        }
+        symlink(&outside, downloads.join("42-mod.zip")).unwrap();
+
+        let project = empty_project(dir.path().to_path_buf());
+        assert!(archives_for(&project, 125).is_empty());
     }
 
     #[test]
