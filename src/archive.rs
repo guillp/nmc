@@ -123,9 +123,20 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     p == pattern.len()
 }
 
+/// Reject extraction options that cannot be applied safely.
+fn validate_options(options: &FileOptions) -> Result<()> {
+    if let Some(level) = &options.add_level
+        && normalize(level).is_none()
+    {
+        bail!("invalid add_level `{level}` in extraction options");
+    }
+    Ok(())
+}
+
 /// List the file paths an archive will produce (directories excluded), after
 /// applying `options`.
 pub fn list(path: &Path, options: &FileOptions) -> Result<Vec<String>> {
+    validate_options(options)?;
     let mut archive = open(path)?;
     let entries = archive
         .entries()
@@ -144,6 +155,7 @@ pub fn list(path: &Path, options: &FileOptions) -> Result<Vec<String>> {
 
 /// Extract every entry of an archive into `dest`, applying `options`.
 pub fn extract(path: &Path, dest: &Path, options: &FileOptions) -> Result<()> {
+    validate_options(options)?;
     crate::vlog!("extracting {} into {}", path.display(), dest.display());
     std::fs::create_dir_all(dest)
         .with_context(|| format!("failed to create {}", dest.display()))?;
@@ -392,6 +404,20 @@ mod tests {
             ..FileOptions::default()
         };
         assert_eq!(target_path("a.txt", &options).as_deref(), Some("a.txt"));
+    }
+
+    #[test]
+    fn invalid_add_level_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("test.zip");
+        create_zip(&zip_path, &[("a.txt", b"x")]);
+        let options = FileOptions {
+            add_level: Some("../evil".into()),
+            ..FileOptions::default()
+        };
+
+        assert!(list(&zip_path, &options).is_err());
+        assert!(extract(&zip_path, &dir.path().join("out"), &options).is_err());
     }
 
     #[cfg(unix)]
