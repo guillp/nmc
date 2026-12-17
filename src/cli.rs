@@ -134,7 +134,7 @@ pub struct ShowArgs {
     #[arg(short = 'f', long)]
     pub files: bool,
     /// Output the manifest as JSON
-    #[arg(short = 'j', long)]
+    #[arg(short = 'j', long, conflicts_with_all = ["files", "optional"])]
     pub json: bool,
 }
 
@@ -154,7 +154,7 @@ pub struct FilesArgs {
     /// Show only the files that conflict between mods (implies --all)
     #[arg(short = 'x', long, conflicts_with_all = ["folders", "tree"])]
     pub conflicts: bool,
-    /// File id to configure (required when the mod has several files)
+    /// File id to configure (requires a configuration flag; required when the mod has several files)
     #[arg(short = 'f', long)]
     pub file: Option<u64>,
     /// Drop this many leading path components when extracting
@@ -167,7 +167,11 @@ pub struct FilesArgs {
     #[arg(short = 'i', long, value_name = "GLOB")]
     pub ignore: Vec<String>,
     /// Remove the extraction options for the file
-    #[arg(short = 'c', long)]
+    #[arg(
+        short = 'c',
+        long,
+        conflicts_with_all = ["strip_levels", "add_level", "ignore"]
+    )]
     pub clear: bool,
 }
 

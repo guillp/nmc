@@ -38,16 +38,21 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     }
 
     let Some(mod_id) = args.mod_id else {
-        bail!("a mod id is required (or pass --all to list every mod)");
+        bail!("a mod id is required (or pass --all)");
     };
+    let configuring = args.clear
+        || args.strip_levels.is_some()
+        || args.add_level.is_some()
+        || !args.ignore.is_empty();
+    if args.file.is_some() && !configuring {
+        bail!(
+            "--file requires --clear, --strip-levels, --add-level, or --ignore; it does not filter listing output"
+        );
+    }
     let archives = archives_for(&project, mod_id);
 
     // Any directive flag turns this into a write.
-    if args.clear
-        || args.strip_levels.is_some()
-        || args.add_level.is_some()
-        || !args.ignore.is_empty()
-    {
+    if configuring {
         configure(&mut project, mod_id, &args, &archives)?;
     }
 

@@ -124,3 +124,40 @@ direct = true
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("Example"), "{manifest}");
 }
+
+#[test]
+fn incompatible_output_and_configuration_flags_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let output = run(&["show", "--json", "--files"], dir.path());
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--json") && stderr.contains("--files"),
+        "{stderr}"
+    );
+
+    let output = run(&["files", "1", "--clear", "--ignore", "docs/*"], dir.path());
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--clear") && stderr.contains("--ignore"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn file_flag_requires_a_configuration_directive() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        "[project]\nname = \"test\"\ngame = \"game\"\n",
+    )
+    .unwrap();
+
+    let output = run(&["files", "1", "--file", "10"], dir.path());
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--file requires"), "{stderr}");
+}
