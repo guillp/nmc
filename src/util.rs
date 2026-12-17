@@ -1,6 +1,6 @@
 //! Small shared helpers: hashing, prompting, formatting, atomic writes.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,29 +16,30 @@ pub fn hash_file(path: &Path) -> Result<String> {
 /// Like [`hash_file`], but calls `on_bytes` with the size of each block as it is
 /// hashed, so a caller can show progress while a large file is processed.
 ///
-/// The file is memory-mapped and hashed in large blocks with BLAKE3's parallel
-/// implementation. That spreads a single large archive over the whole worker
-/// pool — both the hashing and the page faults — instead of pinning it to one
-/// core, which is what made the biggest archives dominate the tail of a run.
+/// The file is read into a reusable buffer and hashed in large blocks with
+/// BLAKE3's parallel implementation. Buffered I/O avoids the undefined behavior
+/// that file-backed maps can exhibit if another process modifies the file.
 pub fn hash_file_with(path: &Path, mut on_bytes: impl FnMut(u64)) -> Result<String> {
     // Large enough for BLAKE3 to parallelise a block, small enough to keep the
     // progress bar moving.
     const BLOCK: usize = 16 * 1024 * 1024;
 
-    let file = std::fs::File::open(path)
+    let mut file = std::fs::File::open(path)
         .with_context(|| format!("failed to open {} for hashing", path.display()))?;
     let mut hasher = blake3::Hasher::new();
-    if file.metadata()?.len() == 0 {
-        // `Mmap::map` rejects empty files.
-        return Ok(hasher.finalize().to_hex().to_string());
-    }
-    // SAFETY: the mapping is read-only, and an archive is written once when
-    // downloaded and only ever read afterwards, so it cannot change under us.
-    let mmap = unsafe { memmap2::Mmap::map(&file) }
-        .with_context(|| format!("failed to map {} for hashing", path.display()))?;
-    for block in mmap.chunks(BLOCK) {
-        hasher.update_rayon(block);
-        on_bytes(block.len() as u64);
+    let mut buffer = vec![0u8; BLOCK];
+    loop {
+        let read = match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("failed to read {} for hashing", path.display()));
+            }
+        };
+        hasher.update_rayon(&buffer[..read]);
+        on_bytes(read as u64);
     }
     Ok(hasher.finalize().to_hex().to_string())
 }
@@ -486,7 +487,8 @@ mod tests {
     fn hash_file_matches_blake3() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("blob");
-        let data = vec![7u8; 3 * 1024 * 1024];
+        // Cross the 16 MiB internal block boundary and leave a short tail.
+        let data = vec![7u8; 16 * 1024 * 1024 + 123];
         std::fs::write(&path, &data).unwrap();
 
         let expected = blake3::hash(&data).to_hex().to_string();

@@ -88,10 +88,9 @@ pub fn build_lock(
     };
 
     // Hash and inspect every archive. A single archive is hashed with BLAKE3's
-    // parallel implementation (memory-mapped, split into blocks), so a
-    // multi-gigabyte archive uses the whole pool instead of one core — files are
-    // walked one at a time rather than in parallel, since the parallelism now
-    // lives inside each file.
+    // parallel implementation over buffered blocks, so a multi-gigabyte archive
+    // uses the whole pool instead of one core — files are walked one at a time
+    // rather than in parallel, since the parallelism lives inside each file.
     let mut locked_mods: Vec<LockedMod> = Vec::with_capacity(resolved_mods.len());
     let mut contents: Vec<(u64, Vec<String>)> = Vec::new();
     for resolved in resolved_mods {
