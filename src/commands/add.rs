@@ -392,7 +392,11 @@ pub fn sync_collection(
         );
     }
 
-    let mut distinct: Vec<u64> = wanted.iter().map(|(id, _, _)| *id).collect();
+    let mut distinct: Vec<u64> = wanted
+        .iter()
+        .map(|(id, _, _)| *id)
+        .filter(|id| !project.manifest.is_excluded(*id))
+        .collect();
     distinct.sort_unstable();
     distinct.dedup();
     Ok(SyncOutcome {
@@ -654,6 +658,23 @@ mod tests {
         assert_eq!(ids, vec![1, 3, 4, 5]);
         // The disagreement is real, so it would be reported.
         assert!(project.manifest.order_conflicts(&[5, 1]));
+    }
+
+    #[test]
+    fn sync_does_not_count_excluded_mods() {
+        let mut project = project();
+        project.manifest.mods.retain(|entry| entry.id != 2);
+        project.manifest.project.excluded_mods.push(2);
+
+        let outcome = sync_collection(
+            &mut project,
+            &collection(&[(1, "Keep"), (2, "Gone")]),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(outcome.mods, 1);
+        assert!(project.manifest.find_mod(2).is_none());
     }
 
     #[test]
