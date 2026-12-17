@@ -20,7 +20,7 @@ For `nmc` to be able to download files from NexusMods, you either need:
   Configure it using `nmc config set-key <your-api-key>`.
 - Or a web session cookie for <https://www.nexusmods.com>, which allows slow speed downloads.
   To obtain it, once logged in, open your browser developer tools, go to the network tab,
-  find any request to <https://www.nexusmods.com>, and copy the full "Cookie" value).
+  find any request to <https://www.nexusmods.com>, and copy the full "Cookie" value.
   Configure it using `nmc config set-cookie <your-full-cookie-string>`
 
 All archive formats (`.zip`, `.7z`, `.rar`, …) are read by the pure-Rust `unarc-rs` crate —
