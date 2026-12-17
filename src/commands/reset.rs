@@ -22,15 +22,9 @@ pub fn run(project_path: &Path) -> Result<()> {
     project.manifest.project.excluded_mods.clear();
     project.manifest.project.ignore_files.clear();
     project.manifest.project.target = None;
+    // Saving invalidates the lock. The download cache under `.nmc/downloads`
+    // is deliberately left untouched.
     project.save_manifest()?;
-
-    // The lock describes the mods that were just removed. The download cache
-    // under `.nmc/downloads` is deliberately left untouched.
-    let lock_path = project.lock_path();
-    if lock_path.exists() {
-        std::fs::remove_file(&lock_path)?;
-        crate::vlog!("removed {}", lock_path.display());
-    }
 
     println!(
         "Reset project `{}` (removed {mods} mod(s) and {collections} collection(s))",
@@ -48,7 +42,7 @@ mod tests {
     #[test]
     fn reset_clears_extraction_options() {
         let dir = tempfile::tempdir().unwrap();
-        let project = Project {
+        let mut project = Project {
             root: dir.path().to_path_buf(),
             manifest: Manifest {
                 project: ProjectInfo {

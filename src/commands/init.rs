@@ -57,7 +57,7 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
         mods: Vec::new(),
         files: std::collections::BTreeMap::new(),
     };
-    let project = Project {
+    let mut project = Project {
         root,
         manifest,
         lock: None,

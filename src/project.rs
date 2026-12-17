@@ -63,7 +63,7 @@ impl Project {
             None
         };
 
-        let project = Self {
+        let mut project = Self {
             root,
             manifest,
             lock,
@@ -103,9 +103,26 @@ impl Project {
         }
     }
 
-    pub fn save_manifest(&self) -> Result<()> {
+    pub fn save_manifest(&mut self) -> Result<()> {
+        // Invalidate first: if the manifest write fails, the old manifest is
+        // still present but can no longer be paired with a stale lock.
+        self.invalidate_lock()?;
         let text = toml::to_string_pretty(&self.manifest)?;
         util::atomic_write(&self.manifest_path(), text.as_bytes())
+    }
+
+    pub fn invalidate_lock(&mut self) -> Result<()> {
+        let path = self.lock_path();
+        match std::fs::remove_file(&path) {
+            Ok(()) => crate::vlog!("removed stale {}", path.display()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("failed to remove stale {}", path.display()));
+            }
+        }
+        self.lock = None;
+        Ok(())
     }
 
     pub fn save_lock(&self, lock: &LockFile) -> Result<()> {
@@ -188,5 +205,35 @@ impl LockedProject {
             Some(target) => util::resolve_path(&self.root, target),
             None => self.root.join("mods"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_a_manifest_invalidates_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
+        let lock = serde_json::from_value(serde_json::json!({
+            "version": 3,
+            "generated_at": 0,
+            "game": "game",
+            "mods": []
+        }))
+        .unwrap();
+        let mut project = Project {
+            root: dir.path().to_path_buf(),
+            manifest,
+            lock: Some(lock),
+        };
+        std::fs::write(project.lock_path(), "stale").unwrap();
+
+        project.save_manifest().unwrap();
+
+        assert!(!project.lock_path().exists());
+        assert!(project.lock.is_none());
+        assert!(project.manifest_path().is_file());
     }
 }
