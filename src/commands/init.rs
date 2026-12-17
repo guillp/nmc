@@ -156,7 +156,19 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
 
         // Keep downloaded archives out of version control.
         let cache = project.cache_dir();
-        std::fs::create_dir_all(&cache)?;
+        match std::fs::symlink_metadata(&cache) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                bail!(
+                    "refusing to initialize cache at {}: it is a symlink or not a directory",
+                    cache.display()
+                );
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(&cache)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
         let ignore = cache.join(".gitignore");
         if !ignore.exists() {
             util::atomic_write(&ignore, b"*\n")?;
@@ -317,6 +329,32 @@ mod tests {
             dir.path(),
         );
         assert!(result.is_err());
+        assert!(!dir.path().join(Project::MANIFEST).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_rejects_a_symlinked_cache_directory() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&external).unwrap();
+        symlink(&external, dir.path().join(Project::CACHE_DIR)).unwrap();
+
+        let result = run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("game".into()),
+                name: Some("test".into()),
+                target: None,
+                force: false,
+            },
+            dir.path(),
+        );
+
+        assert!(result.is_err());
+        assert!(!external.join(".gitignore").exists());
         assert!(!dir.path().join(Project::MANIFEST).exists());
     }
 
