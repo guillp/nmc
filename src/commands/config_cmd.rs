@@ -95,17 +95,37 @@ pub fn run(args: ConfigArgs) -> Result<()> {
         }
         ConfigCommand::Check => {
             let config = Config::load()?;
-            if config.api_key().is_none() {
-                println!("No API key configured (optional; a key raises the rate limit).");
+            let has_key = config.api_key().is_some();
+            let has_cookie = config.cookies().is_some();
+            if !has_key && !has_cookie {
+                println!(
+                    "No API key or session cookie configured (both are optional; a key raises the rate limit and a cookie enables non-premium downloads)."
+                );
                 return Ok(());
             }
             let client = nexus_client()?;
-            let user = client.validate()?;
-            println!(
-                "API key is valid for user `{}` (premium: {})",
-                user.name.as_deref().unwrap_or("unknown"),
-                if user.is_premium { "yes" } else { "no" }
-            );
+            if has_key {
+                let user = client.validate()?;
+                println!(
+                    "API key is valid for user `{}` (premium: {})",
+                    user.name.as_deref().unwrap_or("unknown"),
+                    if user.is_premium { "yes" } else { "no" }
+                );
+            } else {
+                println!("No API key configured (optional; a key raises the rate limit).");
+            }
+            if has_cookie {
+                match client.check_cookie()? {
+                    true => println!("Session cookie is valid (signed in)."),
+                    false => bail!(
+                        "the session cookie was rejected — www.nexusmods.com did not sign the session in"
+                    ),
+                }
+            } else {
+                println!(
+                    "No session cookie configured (optional; needed for non-premium downloads)."
+                );
+            }
         }
         ConfigCommand::Path => println!("{}", Config::path()?.display()),
     }
