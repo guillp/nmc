@@ -10,33 +10,69 @@ use crate::project::Project;
 use crate::util;
 
 struct FileBackup {
-    path: PathBuf,
-    contents: Option<Vec<u8>>,
+    original: PathBuf,
+    backup: Option<PathBuf>,
 }
 
 impl FileBackup {
-    fn read(path: PathBuf) -> Result<Self> {
-        let contents = match std::fs::read(&path) {
-            Ok(contents) => Some(contents),
+    fn move_aside(original: PathBuf, dir: &Path, name: &str) -> Result<Self> {
+        let backup = match std::fs::symlink_metadata(&original) {
+            Ok(_) => {
+                let backup = dir.join(name);
+                std::fs::rename(&original, &backup).with_context(|| {
+                    format!(
+                        "failed to back up {} to {}",
+                        original.display(),
+                        backup.display()
+                    )
+                })?;
+                Some(backup)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to back up {}", path.display()));
+                return Err(error)
+                    .with_context(|| format!("failed to inspect {}", original.display()));
             }
         };
-        Ok(Self { path, contents })
+        Ok(Self { original, backup })
     }
 
     fn restore(&self) -> Result<()> {
-        match &self.contents {
-            Some(contents) => util::atomic_write(&self.path, contents),
-            None => match std::fs::remove_file(&self.path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(error.into()),
-            },
+        remove_existing(&self.original)?;
+        if let Some(backup) = &self.backup {
+            std::fs::rename(backup, &self.original).with_context(|| {
+                format!(
+                    "failed to restore {} from {}",
+                    self.original.display(),
+                    backup.display()
+                )
+            })?;
         }
-        .with_context(|| format!("failed to restore {}", self.path.display()))
+        Ok(())
     }
+}
+
+fn remove_existing(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+            std::fs::remove_dir_all(path)?;
+        }
+        Ok(_) => std::fs::remove_file(path)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
+fn private_backup_dir(root: &Path) -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".nmc-init-backup-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(builder.tempdir_in(root)?)
 }
 
 pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
@@ -51,9 +87,7 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
             manifest_path.display()
         );
     }
-    let manifest_backup = FileBackup::read(manifest_path.clone())?;
     let lock_path = root.join(Project::LOCK);
-    let lock_backup = FileBackup::read(lock_path)?;
 
     let name = args.name.unwrap_or_else(|| {
         root.file_name()
@@ -90,6 +124,24 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
         lock: None,
     };
     let manifest_text = toml::to_string_pretty(&project.manifest)?;
+    let backup_dir = private_backup_dir(&project.root)?;
+    let manifest_backup =
+        FileBackup::move_aside(manifest_path.clone(), backup_dir.path(), "manifest")?;
+    let lock_backup = match FileBackup::move_aside(lock_path, backup_dir.path(), "lock") {
+        Ok(backup) => backup,
+        Err(error) => {
+            return match manifest_backup.restore() {
+                Ok(()) => Err(error),
+                Err(rollback) => {
+                    let backup_path = backup_dir.path().display().to_string();
+                    let _ = backup_dir.keep();
+                    Err(error.context(format!(
+                        "failed to back up the lock and restore the manifest: {rollback:#}; remaining originals are in {backup_path}"
+                    )))
+                }
+            };
+        }
+    };
     let transaction = (|| -> Result<()> {
         util::atomic_write(&manifest_path, manifest_text.as_bytes())?;
         // A lock from the previous project would no longer match this manifest.
@@ -117,9 +169,12 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
                 if let Err(rollback) = lock {
                     messages.push(format!("{rollback:#}"));
                 }
+                let backup_path = backup_dir.path().display().to_string();
+                let _ = backup_dir.keep();
                 Err(error.context(format!(
-                    "initialization failed and rollback also failed: {}",
-                    messages.join("; ")
+                    "initialization failed and rollback also failed: {}; remaining originals are in {}",
+                    messages.join("; "),
+                    backup_path
                 )))
             }
         };
@@ -169,6 +224,12 @@ mod tests {
         std::fs::write(&lock, b"old lock").unwrap();
         // Cache initialization fails after the replacement has started.
         std::fs::write(dir.path().join(Project::CACHE_DIR), b"not a directory").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o640)).unwrap();
+        }
 
         let result = run(
             InitArgs {
@@ -182,7 +243,55 @@ mod tests {
         );
 
         assert!(result.is_err());
+        assert_eq!(std::fs::read(&manifest).unwrap(), b"old manifest");
+        assert_eq!(std::fs::read(&lock).unwrap(), b"old lock");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&manifest).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(&lock).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_force_restores_symlink_identity() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join(Project::MANIFEST);
+        let lock = dir.path().join(Project::LOCK);
+        let external = dir.path().join("external-lock");
+        std::fs::write(&manifest, b"old manifest").unwrap();
+        std::fs::write(&external, b"old lock").unwrap();
+        symlink(&external, &lock).unwrap();
+        std::fs::write(dir.path().join(Project::CACHE_DIR), b"not a directory").unwrap();
+
+        let result = run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("new-game".into()),
+                name: Some("new-name".into()),
+                target: None,
+                force: true,
+            },
+            dir.path(),
+        );
+
+        assert!(result.is_err());
+        assert!(
+            std::fs::symlink_metadata(lock)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(external).unwrap(), b"old lock");
         assert_eq!(std::fs::read(manifest).unwrap(), b"old manifest");
-        assert_eq!(std::fs::read(lock).unwrap(), b"old lock");
     }
 }
