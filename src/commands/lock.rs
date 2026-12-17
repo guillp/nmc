@@ -211,6 +211,9 @@ fn download_archives(
         }
     }
 
+    if files_total > 0 {
+        client.ensure_can_download()?;
+    }
     let progress = Downloads::new(files_total, total_bytes);
     for resolved in resolved_mods {
         let dir = project.downloads_dir().join(resolved.id.to_string());
