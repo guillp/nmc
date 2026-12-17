@@ -62,8 +62,7 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
     }
 
     // 3. Rebuild before touching either file. If writing the pair then fails,
-    // `save_manifest` has already invalidated the old lock, so no stale lock can
-    // remain authoritative for the new manifest.
+    // the old lock's digest no longer matches and lock-driven commands reject it.
     let new_lock = lock::build_lock(&project, &client, &resolved, true)?;
     if !collections.is_empty() {
         project.save_manifest()?;

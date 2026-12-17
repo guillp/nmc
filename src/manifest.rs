@@ -140,6 +140,12 @@ impl ModEntry {
 }
 
 impl Manifest {
+    /// Hash the parsed manifest so formatting and comments do not affect freshness.
+    pub fn digest(&self) -> anyhow::Result<String> {
+        let serialized = toml::to_string(self)?;
+        Ok(blake3::hash(serialized.as_bytes()).to_hex().to_string())
+    }
+
     pub fn find_mod(&self, id: u64) -> Option<&ModEntry> {
         self.mods.iter().find(|m| m.id == id)
     }

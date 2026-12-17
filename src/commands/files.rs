@@ -16,6 +16,7 @@ use crate::util;
 
 pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
+    project.ensure_lock_current()?;
 
     if args.all || args.conflicts {
         if args.mod_id.is_some() {
@@ -570,6 +571,7 @@ mod tests {
             version: LOCK_VERSION,
             generated_at: 0,
             game: "g".into(),
+            manifest_digest: None,
             target: None,
             collections: Vec::new(),
             mods: Vec::new(),

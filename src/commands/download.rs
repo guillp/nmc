@@ -367,6 +367,7 @@ mod tests {
             version: LOCK_VERSION,
             generated_at: 0,
             game: "g".into(),
+            manifest_digest: None,
             target: None,
             collections: Vec::new(),
             mods: vec![LockedMod {

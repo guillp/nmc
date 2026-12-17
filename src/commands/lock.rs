@@ -161,6 +161,7 @@ pub fn build_lock(
         version: LOCK_VERSION,
         generated_at: util::now_epoch(),
         game,
+        manifest_digest: Some(project.manifest.digest()?),
         target: project.manifest.project.target.clone(),
         collections,
         mods: locked_mods,

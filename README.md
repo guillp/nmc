@@ -165,6 +165,10 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
 - **`nmc.lock`** — the resolved, reproducible state: exact mod versions,
   the archive files for each mod with their BLAKE3 checksums,
   and every file conflict with the mods involved and the winner.
+  Current locks also record a semantic manifest digest. When both files are present,
+  lock-driven commands refuse a missing or mismatched digest; run `nmc lock` after
+  editing the manifest or changing mods, order, or extraction options. Lock-only
+  checkouts remain supported.
 - **`.nmc/`** — local cache of downloaded archives (kept out of version control).
   Current archives are named `<file_id>-<file_name>` so equal filenames from different
   file versions cannot collide. Legacy v3 cache entries are reused only after their

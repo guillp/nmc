@@ -22,9 +22,9 @@ pub fn run(project_path: &Path) -> Result<()> {
     project.manifest.project.excluded_mods.clear();
     project.manifest.project.ignore_files.clear();
     project.manifest.project.target = None;
-    // Saving invalidates the lock. The download cache under `.nmc/downloads`
-    // is deliberately left untouched.
+    // The download cache under `.nmc/downloads` is deliberately left untouched.
     project.save_manifest()?;
+    project.invalidate_lock()?;
 
     println!(
         "Reset project `{}` (removed {mods} mod(s) and {collections} collection(s))",

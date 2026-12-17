@@ -38,6 +38,7 @@ impl Keep {
 
 pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
+    project.ensure_lock_current()?;
     let downloads = project.downloads_dir();
     if !ensure_downloads_root(&project.root, &downloads)? {
         println!("Nothing to clean (no downloads cached).");
@@ -326,6 +327,7 @@ mod tests {
                 version: LOCK_VERSION,
                 generated_at: 0,
                 game: "g".into(),
+                manifest_digest: None,
                 target: None,
                 collections: Vec::new(),
                 mods: vec![LockedMod {

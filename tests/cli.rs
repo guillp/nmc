@@ -195,7 +195,7 @@ fn file_flag_requires_a_configuration_directive() {
 }
 
 #[test]
-fn removing_a_mod_invalidates_the_lock() {
+fn removing_a_mod_makes_the_lock_stale() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("nmc.toml"),
@@ -232,7 +232,14 @@ direct = true
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!dir.path().join("nmc.lock").exists());
+    assert!(dir.path().join("nmc.lock").is_file());
+    let output = run(&["extract", "--no-verify"], dir.path());
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("does not match"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let output = run(&["show", "--json", "--no-pager"], dir.path());
     let manifest: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

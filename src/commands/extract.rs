@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::archive;
 use crate::cli::ExtractArgs;
-use crate::lockfile::{LOCK_VERSION, LockedFile};
+use crate::lockfile::{CACHE_ID_LOCK_VERSION, LOCK_VERSION, LockedFile};
 use crate::progress::Collecting;
 use crate::project::{LockedProject, Project};
 use crate::util;
@@ -72,7 +72,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
                             );
                         }
                     }
-                    None if lock.version >= LOCK_VERSION => {
+                    None if lock.version >= CACHE_ID_LOCK_VERSION => {
                         bail!(
                             "mod {} file {} has no BLAKE3 checksum; run `nmc download` or pass `--no-verify` to skip verification",
                             locked_mod.id,

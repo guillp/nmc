@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::FileOptions;
 use crate::util;
 
-pub const LOCK_VERSION: u32 = 4;
+pub const LOCK_VERSION: u32 = 5;
+pub const CACHE_ID_LOCK_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockFile {
@@ -19,6 +20,9 @@ pub struct LockFile {
     /// Unix timestamp (seconds) at which the lock was generated.
     pub generated_at: u64,
     pub game: String,
+    /// Semantic manifest digest used to reject stale locks when both files exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     #[serde(default)]
@@ -95,6 +99,14 @@ impl LockFile {
                 self.version
             );
         }
+        if let Some(digest) = &self.manifest_digest
+            && (digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+        {
+            bail!("invalid manifest digest in lock file");
+        }
         for locked_mod in &self.mods {
             for file in &locked_mod.files {
                 util::validate_file_name(&file.file_name).with_context(|| {
@@ -125,8 +137,8 @@ impl LockFile {
                     let expected =
                         expected_archive_path(locked_mod.id, file.file_id, &file.file_name);
                     let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
-                    let valid =
-                        actual == expected || (self.version < LOCK_VERSION && actual == legacy);
+                    let valid = actual == expected
+                        || (self.version < CACHE_ID_LOCK_VERSION && actual == legacy);
                     if !valid {
                         bail!(
                             "archive path `{archive}` for mod {} file {} does not match `{}`",
@@ -186,6 +198,7 @@ mod tests {
             version: LOCK_VERSION,
             generated_at: 1_700_000_000,
             game: "baldursgate3".into(),
+            manifest_digest: Some("a".repeat(64)),
             target: Some("mods".into()),
             collections: vec![LockedCollection {
                 slug: "abc".into(),
