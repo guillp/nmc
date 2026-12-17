@@ -197,7 +197,9 @@ impl Manifest {
     /// exactly the pins it contributed. Direct mods keep their `file_ids`.
     ///
     /// This preserves the effective file set, so resolution is unaffected.
-    pub fn migrate(&mut self) {
+    /// Returns true when anything was migrated, so the caller can persist it.
+    pub fn migrate(&mut self) -> bool {
+        let mut changed = false;
         for entry in &mut self.mods {
             if entry.direct
                 || entry.file_ids.is_empty()
@@ -211,7 +213,9 @@ impl Manifest {
                 entry.collection_files.insert(slug, entry.file_ids.clone());
             }
             entry.file_ids.clear();
+            changed = true;
         }
+        changed
     }
 
     /// Like [`Self::file_options`], but with the project-wide `ignore_files`

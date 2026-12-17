@@ -48,7 +48,7 @@ impl Project {
             .with_context(|| format!("failed to read {}", manifest_path.display()))?;
         let mut manifest: Manifest = toml::from_str(&text)
             .with_context(|| format!("failed to parse {}", manifest_path.display()))?;
-        manifest.migrate();
+        let migrated = manifest.migrate();
 
         let lock_path = root.join(Self::LOCK);
         let lock = if lock_path.is_file() {
@@ -62,11 +62,15 @@ impl Project {
             None
         };
 
-        Ok(Self {
+        let project = Self {
             root,
             manifest,
             lock,
-        })
+        };
+        if migrated {
+            project.save_manifest()?;
+        }
+        Ok(project)
     }
 
     /// Discover and load the project starting from `start`.
