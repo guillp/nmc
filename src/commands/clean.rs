@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cache as cache_metadata;
 use crate::cli::CleanArgs;
-use crate::lockfile::legacy_archive_path;
+use crate::lockfile::{CACHE_ID_LOCK_VERSION, cache_file_name, legacy_archive_path};
 use crate::project::Project;
 use crate::util;
 
@@ -131,31 +131,46 @@ fn build_keep(project: &Project) -> Keep {
             let mut paths = HashSet::new();
             for locked_mod in &lock.mods {
                 for file in &locked_mod.files {
-                    if let Some(archive) = &file.archive {
-                        let absolute = project.root.join(archive);
-                        if let Ok(relative) = absolute.strip_prefix(project.downloads_dir()) {
-                            keep_archive(&mut paths, relative);
+                    let current_relative = match &file.archive {
+                        Some(archive) => {
+                            let absolute = project.root.join(archive);
+                            absolute
+                                .strip_prefix(project.downloads_dir())
+                                .ok()
+                                .map(Path::to_path_buf)
                         }
+                        None if lock.version < CACHE_ID_LOCK_VERSION => {
+                            Some(Path::new(&locked_mod.id.to_string()).join(&file.file_name))
+                        }
+                        None => Some(
+                            Path::new(&locked_mod.id.to_string())
+                                .join(cache_file_name(file.file_id, &file.file_name)),
+                        ),
+                    };
+                    let current_exists = current_relative
+                        .as_ref()
+                        .is_some_and(|relative| project.downloads_dir().join(relative).exists());
+                    if let Some(relative) = &current_relative {
+                        keep_archive(&mut paths, relative);
+                    }
 
-                        // A current lock can be written before its verified legacy
-                        // archive has been copied to the new file-id path.
-                        if file.blake3.is_some() && !absolute.exists() {
-                            let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
-                            let legacy_absolute = project.root.join(&legacy);
-                            if legacy_absolute.is_file()
-                                && let Ok(relative) =
-                                    legacy_absolute.strip_prefix(project.downloads_dir())
-                            {
-                                keep_archive(&mut paths, relative);
-                            }
+                    // A current lock can be written before its verified legacy
+                    // archive has been copied to the new file-id path.
+                    if file.blake3.is_some() && !current_exists {
+                        let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
+                        let legacy_absolute = project.root.join(&legacy);
+                        if legacy_absolute.is_file()
+                            && let Ok(relative) =
+                                legacy_absolute.strip_prefix(project.downloads_dir())
+                        {
+                            keep_archive(&mut paths, relative);
                         }
                     }
                 }
             }
             crate::vlog!("lock file references {} cache path(s)", paths.len());
             if paths.is_empty() {
-                // A lock written without archive paths (for example an old
-                // `--no-download` lock) must not make every cached file stale.
+                // A lock with no file entries must not make every cached file stale.
                 println!(
                     "The lock file records no archive paths: keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
                 );
@@ -309,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_without_archive_paths_falls_back_to_by_mod() {
+    fn a_lock_without_archive_paths_keeps_the_expected_cache_path() {
         use crate::lockfile::{LOCK_VERSION, LockFile, LockedFile, LockedMod};
         use crate::manifest::{Manifest, ModEntry, ProjectInfo};
         use std::collections::BTreeMap;
@@ -366,7 +381,144 @@ mod tests {
         };
 
         let keep = build_keep(&project);
+        assert!(keep.contains(Path::new("125/1-x.zip")));
+        assert!(!keep.contains(Path::new("125/x.zip")));
+        assert!(!keep.contains(Path::new("999/1-x.zip")));
+    }
+
+    #[test]
+    fn mixed_locks_keep_both_archived_and_unarchived_files() {
+        use crate::lockfile::{LOCK_VERSION, LockFile, LockedFile, LockedMod};
+        use crate::manifest::{Manifest, ModEntry, ProjectInfo};
+        use std::collections::BTreeMap;
+
+        let project = Project {
+            root: PathBuf::from("/tmp/x"),
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: vec![ModEntry {
+                    id: 125,
+                    name: None,
+                    version: None,
+                    direct: true,
+                    ordered: false,
+                    collections: Vec::new(),
+                    file_ids: Vec::new(),
+                    collection_files: BTreeMap::new(),
+                }],
+                files: BTreeMap::new(),
+            },
+            lock: Some(LockFile {
+                version: LOCK_VERSION,
+                generated_at: 0,
+                game: "g".into(),
+                manifest_digest: None,
+                target: None,
+                collections: Vec::new(),
+                mods: vec![LockedMod {
+                    id: 125,
+                    name: "m".into(),
+                    version: None,
+                    collections: Vec::new(),
+                    files: vec![
+                        LockedFile {
+                            file_id: 1,
+                            name: "a".into(),
+                            file_name: "a.zip".into(),
+                            version: None,
+                            category: None,
+                            size: None,
+                            blake3: None,
+                            archive: Some(".nmc/downloads/125/1-a.zip".into()),
+                            options: Default::default(),
+                        },
+                        LockedFile {
+                            file_id: 2,
+                            name: "b".into(),
+                            file_name: "b.zip".into(),
+                            version: None,
+                            category: None,
+                            size: None,
+                            blake3: None,
+                            archive: None,
+                            options: Default::default(),
+                        },
+                    ],
+                }],
+                conflicts: Vec::new(),
+            }),
+        };
+
+        let keep = build_keep(&project);
+        assert!(keep.contains(Path::new("125/1-a.zip")));
+        assert!(keep.contains(Path::new("125/2-b.zip")));
+    }
+
+    #[test]
+    fn old_locks_without_archive_paths_keep_the_legacy_path() {
+        use crate::lockfile::{LockFile, LockedFile, LockedMod};
+        use crate::manifest::{Manifest, ModEntry, ProjectInfo};
+        use std::collections::BTreeMap;
+
+        let project = Project {
+            root: PathBuf::from("/tmp/x"),
+            manifest: Manifest {
+                project: ProjectInfo {
+                    name: "t".into(),
+                    game: "g".into(),
+                    target: None,
+                    excluded_mods: Vec::new(),
+                    ignore_files: Vec::new(),
+                },
+                collections: Vec::new(),
+                mods: vec![ModEntry {
+                    id: 125,
+                    name: None,
+                    version: None,
+                    direct: true,
+                    ordered: false,
+                    collections: Vec::new(),
+                    file_ids: Vec::new(),
+                    collection_files: BTreeMap::new(),
+                }],
+                files: BTreeMap::new(),
+            },
+            lock: Some(LockFile {
+                version: 3,
+                generated_at: 0,
+                game: "g".into(),
+                manifest_digest: None,
+                target: None,
+                collections: Vec::new(),
+                mods: vec![LockedMod {
+                    id: 125,
+                    name: "m".into(),
+                    version: None,
+                    collections: Vec::new(),
+                    files: vec![LockedFile {
+                        file_id: 1,
+                        name: "f".into(),
+                        file_name: "x.zip".into(),
+                        version: None,
+                        category: None,
+                        size: None,
+                        blake3: None,
+                        archive: None,
+                        options: Default::default(),
+                    }],
+                }],
+                conflicts: Vec::new(),
+            }),
+        };
+
+        let keep = build_keep(&project);
         assert!(keep.contains(Path::new("125/x.zip")));
-        assert!(!keep.contains(Path::new("999/x.zip")));
     }
 }
