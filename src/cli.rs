@@ -76,6 +76,8 @@ pub enum Command {
     Extract(ExtractArgs),
     /// Manage nmc configuration (API key, ...)
     Config(ConfigArgs),
+    /// Generate a shell completion script
+    Completions(CompletionsArgs),
 }
 
 #[derive(Args, Debug)]
@@ -264,6 +266,13 @@ pub enum ConfigCommand {
     Check,
     /// Print the path of the global config file
     Path,
+}
+
+#[derive(Args, Debug)]
+pub struct CompletionsArgs {
+    /// Shell to generate completions for
+    #[arg(value_enum)]
+    pub shell: clap_complete::Shell,
 }
 
 pub fn run() -> Result<()> {

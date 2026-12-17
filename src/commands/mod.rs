@@ -2,6 +2,7 @@
 
 pub mod add;
 pub mod clean;
+pub mod completions;
 pub mod config_cmd;
 pub mod download;
 pub mod extract;
@@ -50,6 +51,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Lock(args) => lock::run(args, &project),
         Command::Extract(args) => extract::run(args, &project),
         Command::Config(args) => config_cmd::run(args),
+        Command::Completions(args) => completions::run(args.shell),
     }
 }
 

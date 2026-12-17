@@ -117,10 +117,31 @@ nmc extract     # extract into the target directory, in load order
 | `nmc lock`                          | Resolve the project and write `nmc.lock` (versions, files, checksums, conflicts).                                                                                                                                                                                                                                               |
 | `nmc extract`                       | Extract downloaded archives into the target directory. Verifies archive checksums against the lock; pass `--no-verify` to skip that.                                                                                                                                                                                            |
 | `nmc config`                        | Manage credentials (`set-key`, `set-cookie`, `show`, `check`, `path`).                                                                                                                                                                                                                                                          |
+| `nmc completions <shell>`           | Generate a completion script for Bash, Elvish, Fish, PowerShell, or Zsh.                                                                                                                                                                                                                                                        |
 
 Every command accepts `-C, --project <PATH>` to point at a project directory other than the current
 one (defaults to `.`).
 Discovery walks up from that path looking for `nmc.toml`, so a subdirectory works too.
+
+### Shell Completions
+
+Generate a completion script with `nmc completions <SHELL>`, where `SHELL` is `bash`, `elvish`,
+`fish`, `powershell`, or `zsh`.
+For example:
+
+```sh
+# Bash (create the destination directory if needed)
+nmc completions bash > ~/.local/share/bash-completion/completions/nmc
+# Zsh
+nmc completions zsh > "${fpath[1]}/_nmc"
+# Fish (create the destination directory if needed)
+nmc completions fish > ~/.config/fish/completions/nmc.fish
+```
+
+- PowerShell: add `nmc completions powershell | Out-String | Invoke-Expression` to your `$PROFILE`.
+- Elvish: save `nmc completions elvish` in your module search path and load it from `rc.elv`.
+
+Restart the shell or reload its configuration after installing a completion script.
 
 ### Mod Order
 

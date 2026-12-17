@@ -14,6 +14,44 @@ fn run(args: &[&str], cwd: &Path) -> std::process::Output {
 }
 
 #[test]
+fn completions_are_generated_for_supported_shells() {
+    let dir = tempfile::tempdir().unwrap();
+
+    for (shell, marker) in [
+        ("bash", "complete -F _nmc"),
+        ("elvish", "edit:completion:arg-completer[nmc]"),
+        ("fish", "complete -c nmc"),
+        ("powershell", "Register-ArgumentCompleter"),
+        ("zsh", "#compdef nmc"),
+    ] {
+        let output = run(&["completions", shell], dir.path());
+        assert!(
+            output.status.success(),
+            "{shell}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("nmc"), "{shell}: {stdout}");
+        assert!(stdout.contains(marker), "{shell}: {stdout}");
+    }
+}
+
+#[test]
+fn completions_reject_an_unsupported_shell() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let output = run(&["completions", "unknown"], dir.path());
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("invalid value 'unknown'"), "{stderr}");
+    assert!(
+        stderr.contains("bash") && stderr.contains("zsh"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn init_creates_a_project() {
     let dir = tempfile::tempdir().unwrap();
     let output = run(
