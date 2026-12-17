@@ -135,6 +135,9 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
         archive::extract(path, staging.path(), &file.options)?;
     }
     progress.finish();
+    if target_existed && !args.clean {
+        restore_directory_permissions(&target, staging.path())?;
+    }
 
     replace_target(staging, &target, target_existed, target_permissions)?;
     println!(
@@ -187,11 +190,6 @@ fn private_tempdir(parent: &Path, prefix: &str) -> Result<tempfile::TempDir> {
 }
 
 fn copy_directory(source: &Path, dest: &Path) -> Result<()> {
-    copy_directory_inner(source, dest, false)
-}
-
-fn copy_directory_inner(source: &Path, dest: &Path, preserve_permissions: bool) -> Result<()> {
-    let source_metadata = std::fs::symlink_metadata(source)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let source_path = entry.path();
@@ -201,7 +199,7 @@ fn copy_directory_inner(source: &Path, dest: &Path, preserve_permissions: bool) 
             copy_symlink(&source_path, &dest_path)?;
         } else if metadata.is_dir() {
             std::fs::create_dir(&dest_path)?;
-            copy_directory_inner(&source_path, &dest_path, true)?;
+            copy_directory(&source_path, &dest_path)?;
         } else if metadata.is_file() {
             std::fs::copy(&source_path, &dest_path)?;
             std::fs::set_permissions(&dest_path, metadata.permissions())?;
@@ -209,8 +207,27 @@ fn copy_directory_inner(source: &Path, dest: &Path, preserve_permissions: bool) 
             bail!("cannot copy special file {}", source_path.display());
         }
     }
-    if preserve_permissions {
-        std::fs::set_permissions(dest, source_metadata.permissions())?;
+    Ok(())
+}
+
+/// Reapply directory modes only after extraction, so read-only source directories
+/// do not make their staging copies unwritable while new files are added.
+fn restore_directory_permissions(source: &Path, dest: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let source_path = entry.path();
+        let metadata = std::fs::symlink_metadata(&source_path)?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            continue;
+        }
+        let dest_path = dest.join(entry.file_name());
+        if !std::fs::symlink_metadata(&dest_path)
+            .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+        {
+            continue;
+        }
+        restore_directory_permissions(&source_path, &dest_path)?;
+        std::fs::set_permissions(&dest_path, metadata.permissions())?;
     }
     Ok(())
 }
@@ -499,7 +516,7 @@ mod tests {
         assert_eq!(mode(staging.path()), 0o700);
         drop(staging);
 
-        let good = zip_bytes(&[("new.txt", b"new")]);
+        let good = zip_bytes(&[("private/new.txt", b"new")]);
         write_lock(dir.path(), &[("good.zip", &good)]);
         let target = dir.path().join("mods");
         let private = target.join("private");
@@ -507,16 +524,16 @@ mod tests {
         let old_file = private.join("old.txt");
         std::fs::write(&old_file, b"old").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o555)).unwrap();
         std::fs::set_permissions(&old_file, std::fs::Permissions::from_mode(0o640)).unwrap();
 
         run(extract_args(false), dir.path()).unwrap();
 
         assert_eq!(mode(&target), 0o700);
-        assert_eq!(mode(&private), 0o700);
+        assert_eq!(mode(&private), 0o555);
         assert_eq!(mode(&old_file), 0o640);
         assert_eq!(std::fs::read(old_file).unwrap(), b"old");
-        assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
+        assert_eq!(std::fs::read(private.join("new.txt")).unwrap(), b"new");
     }
 
     #[test]
