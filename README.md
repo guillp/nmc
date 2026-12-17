@@ -122,7 +122,8 @@ nmc extract     # extract into the target directory, in load order
 
 Every command accepts `-C, --project <PATH>` to point at a project directory other than the current
 one (defaults to `.`).
-Discovery walks up from that path looking for `nmc.toml`, so a subdirectory works too.
+Discovery walks up from that path to the nearest directory containing `nmc.toml` or `nmc.lock`,
+so a subdirectory works too. A nearer manifest or lock is never skipped in favour of an ancestor's.
 
 ### Shell Completions
 
