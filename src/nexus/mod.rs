@@ -84,6 +84,34 @@ fn parse_download_url(url: &str, via_web: bool) -> Result<Url> {
     Ok(parsed)
 }
 
+fn validate_api_redirect(next: &Url, previous: &Url) -> Result<()> {
+    if next.scheme() != "https" {
+        bail!("API redirects require HTTPS");
+    }
+    if next.host_str() != previous.host_str()
+        || next.port_or_known_default() != previous.port_or_known_default()
+        || next.scheme() != previous.scheme()
+    {
+        bail!("cross-origin API redirects are refused to protect the API key");
+    }
+    Ok(())
+}
+
+fn api_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > 10 {
+            return attempt.error("too many redirects");
+        }
+        let Some(previous) = attempt.previous().last() else {
+            return attempt.error("API redirect has no previous URL");
+        };
+        if let Err(error) = validate_api_redirect(attempt.url(), previous) {
+            return attempt.error(error.to_string());
+        }
+        attempt.follow()
+    })
+}
+
 fn web_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() > 10 {
@@ -116,6 +144,7 @@ pub struct DownloadSource {
 
 pub struct NexusClient {
     http: HttpClient,
+    download_http: HttpClient,
     web_http: HttpClient,
     base: String,
     graphql_url: String,
@@ -138,8 +167,15 @@ impl NexusClient {
             .user_agent(USER_AGENT)
             .http1_title_case_headers()
             .https_only(true)
+            .redirect(api_redirect_policy())
             .build()
             .context("failed to build the HTTP client")?;
+        let download_http = HttpClient::builder()
+            .user_agent(USER_AGENT)
+            .http1_title_case_headers()
+            .https_only(true)
+            .build()
+            .context("failed to build the download HTTP client")?;
         let web_http = HttpClient::builder()
             .user_agent(USER_AGENT)
             .http1_title_case_headers()
@@ -165,6 +201,7 @@ impl NexusClient {
         );
         Ok(Self {
             http,
+            download_http,
             web_http,
             base: DEFAULT_BASE.to_string(),
             graphql_url: DEFAULT_GRAPHQL.to_string(),
@@ -673,7 +710,11 @@ impl NexusClient {
         crate::vlog!("GET {url} -> {}", dest.display());
         let parsed = parse_download_url(url, via_web)?;
         let send_cookies = via_web && is_web_cookie_origin(&parsed);
-        let client = if via_web { &self.web_http } else { &self.http };
+        let client = if via_web {
+            &self.web_http
+        } else {
+            &self.download_http
+        };
         // Archives are already compressed, so ask for an identity transfer: it
         // avoids pointless re-compression and keeps Content-Length accurate so
         // the progress bar can show real bytes. If a server ignores this and
@@ -815,6 +856,29 @@ fn extract_message(body: &str, status: StatusCode) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_redirects_stay_on_the_same_origin() {
+        let previous = Url::parse("https://api.nexusmods.com/v1/users").unwrap();
+        assert!(
+            validate_api_redirect(
+                &Url::parse("https://api.nexusmods.com/v2/mods").unwrap(),
+                &previous
+            )
+            .is_ok()
+        );
+        for next in [
+            "https://example.com/mods",
+            "https://www.nexusmods.com/mods",
+            "https://api.nexusmods.com:444/mods",
+            "http://api.nexusmods.com/mods",
+        ] {
+            assert!(
+                validate_api_redirect(&Url::parse(next).unwrap(), &previous).is_err(),
+                "{next}"
+            );
+        }
+    }
 
     #[test]
     fn web_downloads_require_https_nexus_hosts() {
