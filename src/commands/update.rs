@@ -32,9 +32,6 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
         }
     }
     progress.finish();
-    if !collections.is_empty() {
-        project.save_manifest()?;
-    }
 
     // 2. Resolve every mod once (showing progress) and report file changes.
     let resolved = lock::resolve_all(&project, &client)?;
@@ -59,6 +56,10 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
 
     if args.check {
         return Ok(());
+    }
+
+    if !collections.is_empty() {
+        project.save_manifest()?;
     }
 
     // 3. Rebuild the lock against the (possibly updated) manifest.
