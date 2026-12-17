@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use cap_std::{ambient_authority, fs::Dir};
 
 use crate::lockfile::cache_file_name;
 use crate::manifest::ModEntry;
@@ -148,19 +149,48 @@ pub fn legacy_archive_path(dest_dir: &Path, file: &ResolvedFile) -> Result<PathB
 /// Create and canonicalize the downloads root, rejecting symlinks that lead
 /// outside the project. The returned path is safe to use for subsequent I/O.
 pub fn prepare_downloads_dir(project_root: &Path, downloads_dir: &Path) -> Result<PathBuf> {
-    std::fs::create_dir_all(downloads_dir)
-        .with_context(|| format!("failed to create {}", downloads_dir.display()))?;
-    let project_root = std::fs::canonicalize(project_root)
-        .with_context(|| format!("failed to resolve {}", project_root.display()))?;
-    let downloads_dir = std::fs::canonicalize(downloads_dir)
-        .with_context(|| format!("failed to resolve {}", downloads_dir.display()))?;
-    if !downloads_dir.starts_with(project_root.join(Project::CACHE_DIR)) {
+    let absolute_project = std::path::absolute(project_root)?;
+    let absolute_downloads = std::path::absolute(downloads_dir)?;
+    let expected = absolute_project.join(Project::CACHE_DIR).join("downloads");
+    if absolute_downloads != expected {
+        bail!("unexpected downloads directory {}", downloads_dir.display());
+    }
+
+    let project_root = std::fs::canonicalize(&absolute_project)
+        .with_context(|| format!("failed to resolve {}", absolute_project.display()))?;
+    let root = Dir::open_ambient_dir(&project_root, ambient_authority())?;
+    let cache = ensure_cache_directory(&root, Project::CACHE_DIR)?;
+    let _downloads = ensure_cache_directory(&cache, "downloads")?;
+
+    let expected = project_root.join(Project::CACHE_DIR).join("downloads");
+    let canonical = std::fs::canonicalize(&expected)
+        .with_context(|| format!("failed to resolve {}", expected.display()))?;
+    if canonical != expected {
         bail!(
-            "downloads directory {} escapes the project cache",
-            downloads_dir.display()
+            "downloads directory {} contains a symlink",
+            expected.display()
         );
     }
-    Ok(downloads_dir)
+    Ok(canonical)
+}
+
+fn ensure_cache_directory(parent: &Dir, name: &str) -> Result<Dir> {
+    match parent.symlink_metadata(name) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                bail!("refusing symlinked or non-directory cache component {name}");
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match parent.create_dir(name) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(parent.open_dir(name)?)
 }
 
 fn prepare_mod_dir(downloads_dir: &Path, mod_id: u64) -> Result<PathBuf> {
@@ -424,5 +454,26 @@ mod tests {
             )
             .is_err()
         );
+        assert!(!external.join("downloads").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_symlink_is_rejected_before_creating_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::os::unix::fs::symlink(&external, project.join(Project::CACHE_DIR)).unwrap();
+
+        assert!(
+            prepare_downloads_dir(
+                &project,
+                &project.join(Project::CACHE_DIR).join("downloads")
+            )
+            .is_err()
+        );
+        assert!(!external.join("downloads").exists());
     }
 }

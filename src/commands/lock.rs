@@ -64,7 +64,12 @@ pub fn build_lock(
 ) -> Result<LockFile> {
     let game = project.manifest.project.game.clone();
     let old_lock = project.lock.as_ref();
-    let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
+    let downloads_dir = if download {
+        resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?
+    } else {
+        // Offline locks record expected paths without creating or reading caches.
+        project.downloads_dir()
+    };
 
     if download {
         download_archives(client, &game, resolved_mods, &downloads_dir, old_lock)?;
@@ -279,6 +284,23 @@ mod tests {
                 blake3: None,
             }],
         }
+    }
+
+    #[test]
+    fn offline_lock_does_not_create_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest: Manifest =
+            toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
+        let project = Project {
+            root: dir.path().to_path_buf(),
+            manifest,
+            lock: None,
+        };
+        let client = NexusClient::new(None, None).unwrap();
+
+        build_lock(&project, &client, &[], false).unwrap();
+
+        assert!(!project.cache_dir().exists());
     }
 
     #[test]
