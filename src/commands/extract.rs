@@ -31,18 +31,11 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
 
     let total: u64 = lock.mods.iter().map(|m| m.files.len() as u64).sum();
-    let cache_root = if total == 0 {
-        None
-    } else {
-        Some(util::canonicalize_inside(
-            &project.root.join(Project::CACHE_DIR).join("downloads"),
-            &project.root,
-        )?)
-    };
 
     // Preflight every input before creating or replacing the target.
     let mut archives: Vec<(&LockedFile, PathBuf)> = Vec::new();
     let mut warned_missing_checksum = false;
+    let mut cache_root: Option<PathBuf> = None;
     for locked_mod in &lock.mods {
         for file in &locked_mod.files {
             let Some(archive_rel) = &file.archive else {
@@ -56,11 +49,18 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
-            let path = if let Some(cache_root) = &cache_root {
-                util::canonicalize_inside(&path, cache_root)?
-            } else {
-                path
+            let root = match &cache_root {
+                Some(root) => root.clone(),
+                None => {
+                    let root = util::canonicalize_inside(
+                        &project.root.join(Project::CACHE_DIR).join("downloads"),
+                        &project.root,
+                    )?;
+                    cache_root = Some(root.clone());
+                    root
+                }
             };
+            let path = util::canonicalize_inside(&path, &root)?;
             if !args.no_verify {
                 match file.blake3.as_deref() {
                     Some(expected) => {
@@ -459,6 +459,36 @@ mod tests {
         assert_eq!(
             std::fs::read(dir.path().join("mods/new.txt")).unwrap(),
             b"new"
+        );
+    }
+
+    #[test]
+    fn missing_archive_path_is_reported_before_cache_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::LOCK),
+            serde_json::to_string(&serde_json::json!({
+                "version": LOCK_VERSION,
+                "generated_at": 0,
+                "game": "game",
+                "mods": [{
+                    "id": 125,
+                    "name": "mod",
+                    "files": [{
+                        "file_id": 1,
+                        "name": "f",
+                        "file_name": "x.zip"
+                    }]
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let error = run(extract_args(false), dir.path()).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("has no downloaded archive"),
+            "{error:#}"
         );
     }
 
