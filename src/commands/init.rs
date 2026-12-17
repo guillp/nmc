@@ -17,6 +17,12 @@ struct FileBackup {
 impl FileBackup {
     fn move_aside(original: PathBuf, dir: &Path, name: &str) -> Result<Self> {
         let backup = match std::fs::symlink_metadata(&original) {
+            Ok(metadata) if !metadata.is_file() && !metadata.file_type().is_symlink() => {
+                bail!(
+                    "refusing to back up non-file project path {}",
+                    original.display()
+                );
+            }
             Ok(_) => {
                 let backup = dir.join(name);
                 std::fs::rename(&original, &backup).with_context(|| {
@@ -293,5 +299,29 @@ mod tests {
         );
         assert_eq!(std::fs::read(external).unwrap(), b"old lock");
         assert_eq!(std::fs::read(manifest).unwrap(), b"old manifest");
+    }
+
+    #[test]
+    fn init_rejects_directory_backups_without_deleting_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join(Project::LOCK);
+        std::fs::create_dir_all(&lock).unwrap();
+        let important = lock.join("important.txt");
+        std::fs::write(&important, b"keep").unwrap();
+
+        let result = run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("game".into()),
+                name: Some("test".into()),
+                target: None,
+                force: false,
+            },
+            dir.path(),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(important).unwrap(), b"keep");
+        assert!(!dir.path().join(Project::MANIFEST).exists());
     }
 }
