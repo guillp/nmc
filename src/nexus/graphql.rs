@@ -78,6 +78,7 @@ query ModFiles($modId: ID!, $gameId: ID!) {
     primary
     sizeInBytes
     uri
+    detectedFileExtension
     date
   }
 }
@@ -210,6 +211,8 @@ pub struct ModFile {
     pub size_in_bytes: Option<u64>,
     #[serde(default)]
     pub uri: Option<String>,
+    #[serde(default)]
+    pub detected_file_extension: Option<String>,
     #[serde(rename = "mod", default)]
     pub mod_ref: Option<ModRef>,
 }
@@ -278,6 +281,7 @@ mod tests {
                                     "category": "MAIN",
                                     "sizeInBytes": 14872267,
                                     "uri": "0f/72/2d/0f722df3",
+                                    "detectedFileExtension": "7z",
                                     "mod": { "name": "Aberrant Mind Sorcerer Subclass" }
                                 }
                             }
@@ -297,5 +301,12 @@ mod tests {
         assert_eq!(revision.mod_files[0].file.size_in_bytes, Some(175_817_073));
         assert!(revision.mod_files[1].optional);
         assert_eq!(revision.mod_files[1].file.size_in_bytes, Some(14_872_267));
+        assert_eq!(
+            revision.mod_files[1]
+                .file
+                .detected_file_extension
+                .as_deref(),
+            Some("7z")
+        );
     }
 }

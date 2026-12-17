@@ -70,6 +70,8 @@ pub struct ModFile {
     #[serde(default)]
     pub file_name: Option<String>,
     #[serde(default)]
+    pub detected_file_extension: Option<String>,
+    #[serde(default)]
     pub uploaded_timestamp: Option<i64>,
     #[serde(default)]
     pub mod_version: Option<String>,

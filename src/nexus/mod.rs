@@ -443,6 +443,7 @@ impl NexusClient {
                 is_primary: file.primary != 0,
                 size: file.size_in_bytes,
                 file_name: file.uri,
+                detected_file_extension: file.detected_file_extension,
                 uploaded_timestamp: file.date,
                 mod_version: None,
                 description: None,

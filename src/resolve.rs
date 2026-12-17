@@ -74,12 +74,30 @@ pub fn resolve_mod(client: &NexusClient, game: &str, entry: &ModEntry) -> Result
     })
 }
 
+/// GraphQL `uri` can be an opaque storage path instead of a filename.
+/// Preserve valid names, but fall back to IDs and the detected extension.
+fn archive_name(file: &ModFile, mod_id: u64) -> String {
+    if let Some(name) = file.file_name.as_deref()
+        && util::validate_file_name(name).is_ok()
+    {
+        return name.to_owned();
+    }
+
+    let stem = format!("{mod_id}-{}", file.file_id);
+    match file.detected_file_extension.as_deref() {
+        Some(extension)
+            if !extension.is_empty()
+                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
+        {
+            format!("{stem}.{extension}")
+        }
+        _ => stem,
+    }
+}
+
 /// Turn an API file into the archive we will download.
 fn to_resolved(file: &ModFile, mod_id: u64) -> Result<ResolvedFile> {
-    let file_name = file
-        .file_name
-        .clone()
-        .unwrap_or_else(|| format!("{}-{}.zip", mod_id, file.file_id));
+    let file_name = archive_name(file, mod_id);
     util::validate_file_name(&file_name)
         .with_context(|| format!("invalid filename for mod {mod_id} file {}", file.file_id))?;
     Ok(ResolvedFile {
@@ -346,9 +364,42 @@ mod tests {
             is_primary: false,
             size: None,
             file_name: Some(format!("{file_id}.zip")),
+            detected_file_extension: None,
             uploaded_timestamp: Some(uploaded_timestamp),
             mod_version: None,
             description: None,
+        }
+    }
+
+    #[test]
+    fn valid_api_file_names_are_preserved() {
+        let file = api_file(22809, 1);
+
+        let resolved = to_resolved(&file, 3394).unwrap();
+
+        assert_eq!(resolved.file_name, "22809.zip");
+    }
+
+    #[test]
+    fn opaque_file_uris_use_ids_and_the_detected_extension() {
+        let mut file = api_file(22809, 1);
+        file.file_name = Some("87/2d/bd/872dbdff-b761-453a-9678-52c548a7c4ce".into());
+        file.detected_file_extension = Some("zip".into());
+
+        let resolved = to_resolved(&file, 3394).unwrap();
+
+        assert_eq!(resolved.file_name, "3394-22809.zip");
+    }
+
+    #[test]
+    fn invalid_file_names_and_extensions_are_never_used() {
+        let mut file = api_file(22809, 1);
+        file.file_name = Some("../outside".into());
+
+        for extension in [None, Some(String::new()), Some("../zip".into())] {
+            file.detected_file_extension = extension;
+            let resolved = to_resolved(&file, 3394).unwrap();
+            assert_eq!(resolved.file_name, "3394-22809");
         }
     }
 
