@@ -68,8 +68,11 @@ fn parse_nxm(rest: &str) -> Result<Target> {
 
 fn parse_web_url(input: &str) -> Result<Target> {
     let url = Url::parse(input)?;
+    if url.scheme() != "https" {
+        bail!("NexusMods URLs must use HTTPS: {input}");
+    }
     let host = url.host_str().unwrap_or_default();
-    if !host.ends_with("nexusmods.com") {
+    if host != "nexusmods.com" && !host.ends_with(".nexusmods.com") {
         bail!("not a NexusMods URL: {input}");
     }
     let segments: Vec<String> = url
@@ -202,6 +205,11 @@ mod tests {
     #[test]
     fn rejects_foreign_host() {
         assert!(parse("https://example.com/baldursgate3/mods/1").is_err());
+        assert!(parse("https://evilnexusmods.com/baldursgate3/mods/1").is_err());
+        assert!(parse("https://notnexusmods.com/baldursgate3/mods/1").is_err());
+        assert!(parse("http://www.nexusmods.com/baldursgate3/mods/1").is_err());
+        assert!(parse("https://nexusmods.com/baldursgate3/mods/1").is_ok());
+        assert!(parse("https://www.nexusmods.com/baldursgate3/mods/1").is_ok());
     }
 
     #[test]
