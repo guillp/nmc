@@ -82,8 +82,10 @@ file_ids = [10]
         let file = std::fs::File::create(downloads.join("mod.zip")).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         let options: zip::write::SimpleFileOptions = Default::default();
-        writer.start_file("Data/foo.esp", options).unwrap();
-        writer.write_all(b"x").unwrap();
+        for name in ["Data/file10.txt", "Data/foo.esp", "Data/file2.txt"] {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(b"x").unwrap();
+        }
         writer.finish().unwrap();
     }
 
@@ -94,7 +96,12 @@ file_ids = [10]
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Data/foo.esp"), "{stdout}");
+    assert_eq!(
+        stdout,
+        "Data/file2.txt  (mod 1 Example)\n\
+         Data/file10.txt  (mod 1 Example)\n\
+         Data/foo.esp  (mod 1 Example)\n"
+    );
 }
 
 #[test]
@@ -115,6 +122,21 @@ direct = true
     )
     .unwrap();
 
+    let cache_file = dir.path().join(".nmc/downloads/1/keep.zip");
+    std::fs::create_dir_all(cache_file.parent().unwrap()).unwrap();
+    std::fs::write(&cache_file, b"keep").unwrap();
+    std::fs::write(
+        dir.path().join("nmc.lock"),
+        serde_json::to_string(&serde_json::json!({
+            "version": 4,
+            "generated_at": 0,
+            "game": "baldursgate3",
+            "mods": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
     let output = run(&["reset"], dir.path());
     assert!(
         output.status.success(),
@@ -123,6 +145,16 @@ direct = true
     );
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("Example"), "{manifest}");
+    assert_eq!(std::fs::read(cache_file).unwrap(), b"keep");
+    assert!(!dir.path().join("nmc.lock").exists());
+
+    let output = run(&["show", "--json", "--no-pager"], dir.path());
+    assert!(output.status.success());
+    let manifest: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(manifest["project"]["name"], "test");
+    assert_eq!(manifest["project"]["game"], "baldursgate3");
+    assert!(manifest["mods"].as_array().is_none_or(Vec::is_empty));
+    assert!(manifest["collections"].as_array().is_none_or(Vec::is_empty));
 }
 
 #[test]
@@ -160,4 +192,82 @@ fn file_flag_requires_a_configuration_directive() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("--file requires"), "{stderr}");
+}
+
+#[test]
+fn removing_a_mod_invalidates_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 1
+direct = true
+
+[[mods]]
+id = 2
+direct = true
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("nmc.lock"),
+        serde_json::to_string(&serde_json::json!({
+            "version": 4,
+            "generated_at": 0,
+            "game": "game",
+            "mods": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let output = run(&["remove", "2"], dir.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!dir.path().join("nmc.lock").exists());
+
+    let output = run(&["show", "--json", "--no-pager"], dir.path());
+    let manifest: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mods = manifest["mods"].as_array().unwrap();
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0]["id"], 1);
+}
+
+#[test]
+fn nested_manifest_does_not_use_an_ancestor_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = dir.path().join("inner");
+    let nested = inner.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        inner.join("nmc.toml"),
+        "[project]\nname = \"inner\"\ngame = \"game\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("nmc.lock"),
+        serde_json::to_string(&serde_json::json!({
+            "version": 4,
+            "generated_at": 0,
+            "game": "game",
+            "target": "outer-mods",
+            "mods": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let output = run(&["extract", "--no-verify"], &nested);
+
+    assert!(!output.status.success());
+    assert!(!dir.path().join("outer-mods").exists());
+    assert!(!inner.join("mods").exists());
 }
