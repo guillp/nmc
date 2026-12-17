@@ -21,6 +21,12 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
             manifest_path.display()
         );
     }
+    // A lock from the previous project would no longer match the new manifest.
+    let lock_path = root.join(Project::LOCK);
+    if args.force && lock_path.exists() {
+        std::fs::remove_file(&lock_path)
+            .with_context(|| format!("failed to remove {}", lock_path.display()))?;
+    }
 
     let name = args.name.unwrap_or_else(|| {
         root.file_name()
@@ -73,4 +79,31 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
     println!("  manifest: {}", project.manifest_path().display());
     println!("  target:   {}", project.target_dir().display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn force_removes_a_stale_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(Project::MANIFEST), "").unwrap();
+        std::fs::write(dir.path().join(Project::LOCK), "{}").unwrap();
+
+        run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("g".into()),
+                name: Some("t".into()),
+                target: None,
+                force: true,
+            },
+            dir.path(),
+        )
+        .unwrap();
+
+        assert!(!dir.path().join(Project::LOCK).exists());
+        assert!(dir.path().join(Project::MANIFEST).is_file());
+    }
 }
