@@ -70,12 +70,13 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     for (file_id, path) in &archives {
         let label = path
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+            .map(|name| util::sanitize(&name.to_string_lossy()))
             .unwrap_or_default();
         let _ = writeln!(out, "  {label}:");
         let options = project.manifest.effective_file_options(*file_id);
         let entries = archive::list(path, &options)?;
         if args.tree {
+            let entries: Vec<String> = entries.iter().map(|entry| util::sanitize(entry)).collect();
             for line in render_file_tree(&entries).lines() {
                 let _ = writeln!(out, "    {line}");
             }

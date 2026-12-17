@@ -241,15 +241,22 @@ fn links_enabled() -> bool {
     std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
 }
 
+/// Remove control characters from untrusted text (mod names, archive paths)
+/// so it cannot inject terminal escape sequences or break line-oriented output.
+pub fn sanitize(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
 /// Wrap `text` in an OSC 8 hyperlink pointing at `url`.
 ///
 /// When links are disabled, or the output is not an interactive terminal, the
 /// plain `text` is returned so the output stays clean for pipes and logs.
 pub fn hyperlink(text: &str, url: &str) -> String {
+    let text = sanitize(text);
     if links_enabled() {
-        osc8(text, url)
+        osc8(&text, &sanitize(url))
     } else {
-        text.to_string()
+        text
     }
 }
 
@@ -273,10 +280,11 @@ fn color_enabled() -> bool {
 /// When styling is disabled (not a terminal, `NO_COLOR`, `TERM=dumb`) the plain
 /// path is returned so the output stays clean for pipes and logs.
 pub fn style_path_separators(path: &str) -> String {
+    let path = sanitize(path);
     if color_enabled() {
-        styled_separators(path)
+        styled_separators(&path)
     } else {
-        path.to_string()
+        path
     }
 }
 
@@ -438,6 +446,11 @@ mod tests {
             resolve_path(Path::new("/base"), "~user/x"),
             std::path::PathBuf::from("/base/~user/x")
         );
+    }
+
+    #[test]
+    fn sanitize_strips_control_characters() {
+        assert_eq!(sanitize("a\x1b[31mb\nc\td"), "a[31mbcd");
     }
 
     #[test]

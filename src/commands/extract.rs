@@ -74,6 +74,9 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
     progress.finish();
 
-    println!("Extracted {extracted} archive(s) into {}", target.display());
+    println!(
+        "Extracted {extracted} archive(s) into {}",
+        util::sanitize(&target.display().to_string())
+    );
     Ok(())
 }

@@ -60,8 +60,8 @@ fn execute(
         eprintln!(
             "warning: skipping mod {} ({}): {}",
             skip.id,
-            skip.name.as_deref().unwrap_or("unknown name"),
-            skip.reason
+            util::sanitize(skip.name.as_deref().unwrap_or("unknown name")),
+            util::sanitize(&skip.reason)
         );
     }
 
@@ -132,7 +132,7 @@ fn execute(
                 .unwrap_or_else(|| std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0));
             println!(
                 "  {} ({}) blake3:{}",
-                file.file_name,
+                util::sanitize(&file.file_name),
                 util::human_size(size),
                 &hash[..12]
             );

@@ -60,7 +60,7 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
         if args.dry_run {
             println!(
                 "  would remove {} ({})",
-                project.relative(path),
+                util::sanitize(&project.relative(path)),
                 util::human_size(size)
             );
         } else {
@@ -68,7 +68,7 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
                 .with_context(|| format!("failed to remove {}", path.display()))?;
             println!(
                 "  removed {} ({})",
-                project.relative(path),
+                util::sanitize(&project.relative(path)),
                 util::human_size(size)
             );
         }

@@ -25,7 +25,9 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
         if manifest.revision != collection.revision {
             println!(
                 "Collection `{}`: revision {} -> {}",
-                collection.slug, collection.revision, manifest.revision
+                crate::util::sanitize(&collection.slug),
+                collection.revision,
+                manifest.revision
             );
             let outcome =
                 add::sync_collection(&mut project, &manifest, collection.include_optional)?;
@@ -48,7 +50,7 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
             println!(
                 "Mod {} ({}): files {} -> {}",
                 resolved_mod.id,
-                resolved_mod.name,
+                crate::util::sanitize(&resolved_mod.name),
                 join_ids(&old_ids),
                 join_ids(&new_ids)
             );

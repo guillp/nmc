@@ -227,8 +227,9 @@ fn resolving_label(started: u64, total: u64, current: &str) -> String {
 
 fn truncate(label: &str) -> String {
     const MAX: usize = 72;
+    let label = crate::util::sanitize(label);
     if label.chars().count() <= MAX {
-        label.to_string()
+        label
     } else {
         let head: String = label.chars().take(MAX - 1).collect();
         format!("{head}…")

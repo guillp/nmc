@@ -69,7 +69,7 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
 
             add_mod(&mut project, id, Some(info.name.clone()), file_ids);
             project.save_manifest()?;
-            println!("Added mod {id} ({})", info.name);
+            println!("Added mod {id} ({})", crate::util::sanitize(&info.name));
         }
         Target::Collection { slug, .. } => {
             let manifest = client
@@ -89,7 +89,8 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             let outcome = sync_collection(&mut project, &manifest, include_optional)?;
             project.save_manifest()?;
             println!(
-                "Added collection `{slug}` (revision {revision}) with {} mod(s)",
+                "Added collection `{}` (revision {revision}) with {} mod(s)",
+                crate::util::sanitize(&slug),
                 outcome.mods
             );
             print_removed(&outcome.removed);
@@ -151,7 +152,7 @@ pub struct SyncOutcome {
 pub fn print_removed(removed: &[(u64, Option<String>)]) {
     for (id, name) in removed {
         match name {
-            Some(name) => println!("  removed mod {id} ({name})"),
+            Some(name) => println!("  removed mod {id} ({})", crate::util::sanitize(name)),
             None => println!("  removed mod {id}"),
         }
     }

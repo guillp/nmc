@@ -32,7 +32,7 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
             let suffix = collection
                 .name
                 .as_deref()
-                .map(|name| format!(" — {name}"))
+                .map(|name| format!(" — {}", util::sanitize(name)))
                 .unwrap_or_default();
             let slug = util::hyperlink(
                 &collection.slug,
@@ -78,7 +78,7 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
         let name = util::hyperlink(&name, &url::mod_page(&game, entry.id));
         let mut line = format!("  {:>3}. {} [{}]", index + 1, name, entry.id);
         if let Some(version) = version {
-            let _ = write!(line, " v{version}");
+            let _ = write!(line, " v{}", util::sanitize(&version));
         }
         if entry.direct {
             line.push_str(" (direct)");
@@ -104,7 +104,7 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
                 if !show {
                     continue;
                 }
-                let category = file.category_name.as_deref().unwrap_or("?");
+                let category = util::sanitize(file.category_name.as_deref().unwrap_or("?"));
                 let size = file
                     .size
                     .map(util::human_size)
@@ -112,7 +112,8 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
                 let _ = writeln!(
                     out,
                     "        - [{category}] {} (file_id {}, {size})",
-                    file.name, file.file_id
+                    util::sanitize(&file.name),
+                    file.file_id
                 );
             }
         }
