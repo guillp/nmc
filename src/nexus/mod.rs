@@ -137,6 +137,7 @@ impl NexusClient {
         let http = HttpClient::builder()
             .user_agent(USER_AGENT)
             .http1_title_case_headers()
+            .https_only(true)
             .build()
             .context("failed to build the HTTP client")?;
         let web_http = HttpClient::builder()
@@ -281,7 +282,7 @@ impl NexusClient {
         })?;
         crate::vlog!("GET {WEB_HOME_URL} (cookie check)");
         let response = self
-            .http
+            .web_http
             .get(WEB_HOME_URL)
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Cookie", cookies)
@@ -551,7 +552,7 @@ impl NexusClient {
         let body = format!("game_id={game_id}&fid={file_id}&collection_id=0");
         crate::vlog!("POST {WEB_DOWNLOAD_URL} (fid={file_id}, game_id={game_id})");
         let response = self
-            .http
+            .web_http
             .post(WEB_DOWNLOAD_URL)
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Cookie", cookies)
