@@ -5,7 +5,7 @@ You declare the mods you want in a small manifest, and `nmc` resolves versions, 
 records checksums, detects file conflicts,
 and extracts everything into your game folder in a reproducible order.
 
-It is deliberately similar to package managers like `uv`/`npm`, and use the same concepts:
+It is deliberately similar to package managers like `uv`/`npm`, and uses the same concepts:
 
 - a human-editable manifest (`nmc.toml`),
 - a generated lock file (`nmc.lock`),
@@ -19,7 +19,7 @@ For `nmc` to be able to download files from NexusMods, you either need:
   which is better if you are **NexusMods Premium**, so you can download at high speed.
   Configure it using `nmc config set-key <your-api-key>`.
 - Or a web session cookie for <https://www.nexusmods.com>, which allows slow speed downloads.
-  To obtain it, once logged in, open your browser developper tools, go to network tab,
+  To obtain it, once logged in, open your browser developer tools, go to the network tab,
   find any request to <https://www.nexusmods.com>, and copy the full "Cookie" value).
   Configure it using `nmc config set-cookie <your-full-cookie-string>`
 
@@ -37,17 +37,19 @@ cargo install --path .
 ## Configure
 
 An API key is optional.
-If you are a NexusMods Premium user, it allows using high-speed downloads.
+If you are a NexusMods Premium user, it enables high-speed downloads.
 If you don't have one, you must obtain a web session cookie instead.
 
 ```sh
 nmc config set-key <YOUR_API_KEY>   # validated, then stored in ~/.config/nmc/config.toml
 nmc config set-cookie <YOUR_SESSION_COOKIE>
-nmc config check                    # validate the stored key against the API
+nmc config check                    # validate the stored key and cookie
 ```
 
 `set-key` validates the key against the API before saving it and refuses to store one
 that is rejected; pass `--no-check` to save it anyway.
+Omit the value to read the key or cookie from stdin (or a prompt), keeping it out of
+shell history and the process list.
 The key can also be supplied via the `NMC_API_KEY` or `NEXUS_API_KEY` environment variables,
 which take precedence over the config file.
 
@@ -85,7 +87,7 @@ nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
 nmc add https://www.nexusmods.com/baldursgate3/mods/1234
 # show the current mod list
 nmc show
-# donwload the mods files from NexusMods
+# download the mod files from NexusMods
 nmc download
 # list all files as they will be extracted
 nmc files --all
