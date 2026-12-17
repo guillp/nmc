@@ -54,10 +54,11 @@ impl Project {
         let lock = if lock_path.is_file() {
             let text = std::fs::read_to_string(&lock_path)
                 .with_context(|| format!("failed to read {}", lock_path.display()))?;
-            Some(
-                serde_json::from_str(&text)
-                    .with_context(|| format!("failed to parse {}", lock_path.display()))?,
-            )
+            let lock: LockFile = serde_json::from_str(&text)
+                .with_context(|| format!("failed to parse {}", lock_path.display()))?;
+            lock.validate()
+                .with_context(|| format!("invalid lock file {}", lock_path.display()))?;
+            Some(lock)
         } else {
             None
         };
@@ -153,8 +154,10 @@ impl LockedProject {
         let lock_path = root.join(Project::LOCK);
         let text = std::fs::read_to_string(&lock_path)
             .with_context(|| format!("failed to read {}", lock_path.display()))?;
-        let lock = serde_json::from_str(&text)
+        let lock: LockFile = serde_json::from_str(&text)
             .with_context(|| format!("failed to parse {}", lock_path.display()))?;
+        lock.validate()
+            .with_context(|| format!("invalid lock file {}", lock_path.display()))?;
         Ok(Self { root, lock })
     }
 

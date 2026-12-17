@@ -17,9 +17,11 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use cap_std::{ambient_authority, fs::Dir};
 use reqwest::Method;
 use reqwest::StatusCode;
 use reqwest::blocking::Client as HttpClient;
@@ -621,10 +623,10 @@ impl NexusClient {
             bail!("download failed with status {}", response.status());
         }
 
-        let label = dest
+        let file_name = dest
             .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
+            .context("download destination has no filename")?;
+        let label = file_name.to_string_lossy();
         let expected_len = response.content_length();
         let encoded = response
             .headers()
@@ -632,37 +634,33 @@ impl NexusClient {
             .is_some_and(|value| value != "identity");
         let file_progress = progress.map(|progress| progress.start_file(&label, expected_len));
 
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        // A unique sibling temp file avoids colliding with another download of
-        // a file with the same stem (e.g. `foo.zip` and `foo.rar`).
-        let tmp = dest.with_file_name(format!(
-            "{}.{}.part",
-            dest.file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "download".to_string()),
-            std::process::id()
-        ));
-        let written = match write_body(&mut response, &tmp, file_progress.as_ref()) {
+        let parent = dest
+            .parent()
+            .context("download destination has no parent")?;
+        let parent = Dir::open_ambient_dir(parent, ambient_authority())
+            .with_context(|| format!("failed to open download directory {}", parent.display()))?;
+        let (tmp_name, mut file) = create_temp_file(&parent)?;
+        let written = match write_body(&mut response, &mut file, file_progress.as_ref()) {
             Ok(written) => written,
             Err(error) => {
-                let _ = std::fs::remove_file(&tmp);
+                drop(file);
+                let _ = parent.remove_file(&tmp_name);
                 return Err(error);
             }
         };
+        drop(file);
         if !encoded
             && let Some(expected) = expected_len
             && written != expected
         {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = parent.remove_file(&tmp_name);
             bail!("download of {url} was truncated: expected {expected} bytes, got {written}");
         }
         if let Some(file_progress) = file_progress {
             file_progress.finish();
         }
-        if let Err(error) = std::fs::rename(&tmp, dest) {
-            let _ = std::fs::remove_file(&tmp);
+        if let Err(error) = parent.rename(&tmp_name, &parent, file_name) {
+            let _ = parent.remove_file(&tmp_name);
             return Err(error)
                 .with_context(|| format!("failed to move {} into place", dest.display()));
         }
@@ -670,14 +668,29 @@ impl NexusClient {
     }
 }
 
-/// Stream `response` into `tmp`, returning the number of bytes written.
+static DOWNLOAD_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn create_temp_file(parent: &Dir) -> Result<(String, cap_std::fs::File)> {
+    for _ in 0..128 {
+        let unique = DOWNLOAD_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".nmc-{}.{unique}.part", std::process::id());
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        match parent.open_with(&name, &options) {
+            Ok(file) => return Ok((name, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    bail!("could not allocate a unique download temporary file")
+}
+
+/// Stream `response` into `file`, returning the number of bytes written.
 fn write_body(
     response: &mut reqwest::blocking::Response,
-    tmp: &Path,
+    file: &mut cap_std::fs::File,
     progress: Option<&crate::progress::FileProgress<'_>>,
 ) -> Result<u64> {
-    let mut file = std::fs::File::create(tmp)
-        .with_context(|| format!("failed to create {}", tmp.display()))?;
     let mut buf = [0u8; 64 * 1024];
     let mut written = 0u64;
     loop {
@@ -685,7 +698,7 @@ fn write_body(
         if n == 0 {
             break;
         }
-        std::io::Write::write_all(&mut file, &buf[..n])?;
+        std::io::Write::write_all(&mut *file, &buf[..n])?;
         written += n as u64;
         if let Some(progress) = progress {
             progress.advance(n as u64);

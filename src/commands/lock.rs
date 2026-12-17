@@ -6,7 +6,9 @@ use anyhow::Result;
 
 use crate::cli::LockArgs;
 use crate::commands::nexus_client;
-use crate::lockfile::{LOCK_VERSION, LockFile, LockedCollection, LockedFile, LockedMod};
+use crate::lockfile::{
+    LOCK_VERSION, LockFile, LockedCollection, LockedFile, LockedMod, expected_archive_path,
+};
 use crate::nexus::NexusClient;
 use crate::progress::{Collecting, Downloads, Hashing, hashing_label};
 use crate::project::Project;
@@ -61,9 +63,10 @@ pub fn build_lock(
     download: bool,
 ) -> Result<LockFile> {
     let game = project.manifest.project.game.clone();
+    let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
 
     if download {
-        download_archives(project, client, &game, resolved_mods)?;
+        download_archives(client, &game, resolved_mods, &downloads_dir)?;
     }
 
     // Progress by bytes: a count of files would race to the total while the few
@@ -72,9 +75,9 @@ pub fn build_lock(
     let hashing = if download {
         let mut total_bytes = 0u64;
         for resolved in resolved_mods {
-            let dir = project.downloads_dir().join(resolved.id.to_string());
+            let dir = downloads_dir.join(resolved.id.to_string());
             for file in &resolved.files {
-                let path = resolve::archive_path(&dir, file);
+                let path = resolve::archive_path(&dir, file)?;
                 total_bytes += archive_size(&path, file);
             }
         }
@@ -94,8 +97,8 @@ pub fn build_lock(
     for resolved in resolved_mods {
         let mut files = Vec::with_capacity(resolved.files.len());
         for file in &resolved.files {
-            let dir = project.downloads_dir().join(resolved.id.to_string());
-            let path = resolve::archive_path(&dir, file);
+            let dir = downloads_dir.join(resolved.id.to_string());
+            let path = resolve::archive_path(&dir, file)?;
             let old_file = old_lock
                 .and_then(|lock| lock.find_mod(resolved.id))
                 .and_then(|locked| locked.files.iter().find(|f| f.file_id == file.file_id));
@@ -110,7 +113,11 @@ pub fn build_lock(
                 blake3: old_file.and_then(|file| file.blake3.clone()),
                 // Recorded even without downloading, so a later `nmc download`
                 // makes the lock directly extractable.
-                archive: Some(project.relative(&path)),
+                archive: Some(
+                    expected_archive_path(resolved.id, &file.file_name)
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                ),
                 // Recorded so `nmc extract` can run from the lock alone.
                 options: project.manifest.effective_file_options(file.file_id),
             };
@@ -189,19 +196,19 @@ fn archive_size(path: &std::path::Path, file: &ResolvedFile) -> u64 {
 
 /// Download every archive that is missing from the cache, showing progress.
 fn download_archives(
-    project: &Project,
     client: &NexusClient,
     game: &str,
     resolved_mods: &[ResolvedMod],
+    downloads_dir: &Path,
 ) -> Result<()> {
     // Files already on disk are not part of the progress totals: counting them
     // would inflate the percentage and the speed.
     let mut files_total = 0u64;
     let mut total_bytes = 0u64;
     for resolved in resolved_mods {
-        let dir = project.downloads_dir().join(resolved.id.to_string());
+        let dir = downloads_dir.join(resolved.id.to_string());
         for file in &resolved.files {
-            if resolve::archive_path(&dir, file).exists() {
+            if resolve::archive_path(&dir, file)?.exists() {
                 continue;
             }
             files_total += 1;
@@ -218,9 +225,16 @@ fn download_archives(
         .flat_map(|resolved| resolved.files.iter().map(move |file| (resolved.id, file)))
         .collect();
     let results: Vec<Result<()>> = util::parallel_map(&jobs, |(mod_id, file)| {
-        let dir = project.downloads_dir().join(mod_id.to_string());
-        resolve::download_file(client, game, *mod_id, file, &dir, false, Some(&progress))
-            .map(|_| ())
+        resolve::download_file(
+            client,
+            game,
+            *mod_id,
+            file,
+            downloads_dir,
+            false,
+            Some(&progress),
+        )
+        .map(|_| ())
     });
     for result in results {
         result?;

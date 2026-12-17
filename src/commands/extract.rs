@@ -59,6 +59,11 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
+            let cache_root = util::canonicalize_inside(
+                &project.root.join(Project::CACHE_DIR).join("downloads"),
+                &project.root,
+            )?;
+            let path = util::canonicalize_inside(&path, &cache_root)?;
             if !args.no_verify
                 && let Some(expected) = &file.blake3
             {

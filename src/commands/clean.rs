@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::cli::CleanArgs;
 use crate::project::Project;
@@ -38,10 +38,11 @@ impl Keep {
 pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
     let downloads = project.downloads_dir();
-    if !downloads.is_dir() {
+    if !ensure_downloads_root(&project.root, &downloads)? {
         println!("Nothing to clean (no downloads cached).");
         return Ok(());
     }
+    let downloads = util::canonicalize_inside(&downloads, &project.root)?;
 
     let keep = build_keep(&project);
 
@@ -89,6 +90,31 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn ensure_downloads_root(project_root: &Path, downloads: &Path) -> Result<bool> {
+    match std::fs::symlink_metadata(downloads) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                bail!(
+                    "refusing to clean symlinked or non-directory cache root {}",
+                    downloads.display()
+                );
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    }
+
+    let canonical = util::canonicalize_inside(downloads, project_root)?;
+    let cache = util::canonicalize_inside(&project_root.join(Project::CACHE_DIR), project_root)?;
+    if !canonical.starts_with(cache) {
+        bail!(
+            "refusing to clean cache root {} outside .nmc",
+            canonical.display()
+        );
+    }
+    Ok(true)
 }
 
 fn build_keep(project: &Project) -> Keep {
@@ -227,6 +253,30 @@ mod tests {
 
         assert!(stale.is_empty());
         assert!(outside.is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_rejects_a_symlinked_downloads_root() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            "[project]\nname = \"test\"\ngame = \"game\"\n",
+        )
+        .unwrap();
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&external).unwrap();
+        let sentinel = external.join("keep.txt");
+        std::fs::write(&sentinel, b"keep").unwrap();
+        std::fs::create_dir_all(dir.path().join(Project::CACHE_DIR)).unwrap();
+        std::os::unix::fs::symlink(
+            &external,
+            dir.path().join(Project::CACHE_DIR).join("downloads"),
+        )
+        .unwrap();
+
+        assert!(run(CleanArgs { dry_run: false }, dir.path()).is_err());
+        assert_eq!(std::fs::read(sentinel).unwrap(), b"keep");
     }
 
     #[test]

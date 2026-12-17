@@ -3,9 +3,13 @@
 //! their checksums, and the file conflicts between mods together with the
 //! resolution order.
 
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::FileOptions;
+use crate::util;
 
 pub const LOCK_VERSION: u32 = 3;
 
@@ -82,6 +86,45 @@ impl LockFile {
     pub fn find_mod(&self, id: u64) -> Option<&LockedMod> {
         self.mods.iter().find(|m| m.id == id)
     }
+
+    /// Validate all filesystem paths before a lock is used for I/O.
+    pub fn validate(&self) -> Result<()> {
+        for locked_mod in &self.mods {
+            for file in &locked_mod.files {
+                util::validate_file_name(&file.file_name).with_context(|| {
+                    format!(
+                        "invalid file name for mod {} file {}",
+                        locked_mod.id, file.file_id
+                    )
+                })?;
+                if let Some(archive) = &file.archive {
+                    let actual = util::validate_relative_path(archive).with_context(|| {
+                        format!(
+                            "invalid archive path for mod {} file {}",
+                            locked_mod.id, file.file_id
+                        )
+                    })?;
+                    let expected = expected_archive_path(locked_mod.id, &file.file_name);
+                    if actual != expected {
+                        bail!(
+                            "archive path `{archive}` for mod {} file {} does not match `{}`",
+                            locked_mod.id,
+                            file.file_id,
+                            expected.display()
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn expected_archive_path(mod_id: u64, file_name: &str) -> PathBuf {
+    Path::new(".nmc")
+        .join("downloads")
+        .join(mod_id.to_string())
+        .join(file_name)
 }
 
 #[cfg(test)]
@@ -125,9 +168,51 @@ mod tests {
         };
         let text = serde_json::to_string_pretty(&lock).unwrap();
         let parsed: LockFile = serde_json::from_str(&text).unwrap();
+        parsed.validate().unwrap();
         assert_eq!(parsed.mods[0].files[0].file_id, 99);
         assert_eq!(parsed.conflicts[0].winner, 11);
         assert_eq!(parsed.version, LOCK_VERSION);
+    }
+
+    #[test]
+    fn rejects_unsafe_or_mismatched_archive_paths() {
+        fn lock(file_name: &str, archive: &str) -> LockFile {
+            serde_json::from_value(serde_json::json!({
+                "version": LOCK_VERSION,
+                "generated_at": 0,
+                "game": "g",
+                "mods": [{
+                    "id": 125,
+                    "name": "mod",
+                    "files": [{
+                        "file_id": 1,
+                        "name": "file",
+                        "file_name": file_name,
+                        "archive": archive
+                    }]
+                }]
+            }))
+            .unwrap()
+        }
+
+        assert!(lock("x.zip", ".nmc/downloads/125/x.zip").validate().is_ok());
+        assert!(
+            lock("../x.zip", ".nmc/downloads/125/../x.zip")
+                .validate()
+                .is_err()
+        );
+        assert!(lock("x.zip", "../x.zip").validate().is_err());
+        assert!(lock("x.zip", "/tmp/x.zip").validate().is_err());
+        assert!(
+            lock("x.zip", ".nmc/downloads/125/other.zip")
+                .validate()
+                .is_err()
+        );
+        assert!(
+            lock("C:/x.zip", ".nmc/downloads/125/C:/x.zip")
+                .validate()
+                .is_err()
+        );
     }
 
     #[test]

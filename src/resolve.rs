@@ -2,12 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::manifest::ModEntry;
 use crate::nexus::NexusClient;
 use crate::nexus::models::ModFile;
 use crate::progress::Downloads;
+use crate::project::Project;
+use crate::util;
 
 /// A concrete archive file selected for a mod.
 #[derive(Debug, Clone)]
@@ -47,7 +49,7 @@ pub fn resolve_mod(client: &NexusClient, game: &str, entry: &ModEntry) -> Result
         .iter()
         .copied()
         .map(|file| to_resolved(file, entry.id))
-        .collect();
+        .collect::<Result<_>>()?;
     for file in &resolved {
         crate::vlog!(
             "mod {} ({}) -> file {} `{}`",
@@ -70,19 +72,22 @@ pub fn resolve_mod(client: &NexusClient, game: &str, entry: &ModEntry) -> Result
 }
 
 /// Turn an API file into the archive we will download.
-fn to_resolved(file: &ModFile, mod_id: u64) -> ResolvedFile {
-    ResolvedFile {
+fn to_resolved(file: &ModFile, mod_id: u64) -> Result<ResolvedFile> {
+    let file_name = file
+        .file_name
+        .clone()
+        .unwrap_or_else(|| format!("{}-{}.zip", mod_id, file.file_id));
+    util::validate_file_name(&file_name)
+        .with_context(|| format!("invalid filename for mod {mod_id} file {}", file.file_id))?;
+    Ok(ResolvedFile {
         file_id: file.file_id,
         name: file.name.clone(),
-        file_name: file
-            .file_name
-            .clone()
-            .unwrap_or_else(|| format!("{}-{}.zip", mod_id, file.file_id)),
+        file_name,
         version: file.version.clone().or_else(|| file.mod_version.clone()),
         category: file.category_name.clone(),
         size: file.size,
         blake3: None,
-    }
+    })
 }
 
 /// Pick the files to download: every pinned file, or the default single file.
@@ -129,8 +134,41 @@ fn choose_default_file(files: &[ModFile]) -> Result<&ModFile> {
 }
 
 /// Where a resolved file's archive is stored under `dest_dir`.
-pub fn archive_path(dest_dir: &Path, file: &ResolvedFile) -> PathBuf {
-    dest_dir.join(&file.file_name)
+pub fn archive_path(dest_dir: &Path, file: &ResolvedFile) -> Result<PathBuf> {
+    util::validate_file_name(&file.file_name)?;
+    Ok(dest_dir.join(&file.file_name))
+}
+
+/// Create and canonicalize the downloads root, rejecting symlinks that lead
+/// outside the project. The returned path is safe to use for subsequent I/O.
+pub fn prepare_downloads_dir(project_root: &Path, downloads_dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(downloads_dir)
+        .with_context(|| format!("failed to create {}", downloads_dir.display()))?;
+    let project_root = std::fs::canonicalize(project_root)
+        .with_context(|| format!("failed to resolve {}", project_root.display()))?;
+    let downloads_dir = std::fs::canonicalize(downloads_dir)
+        .with_context(|| format!("failed to resolve {}", downloads_dir.display()))?;
+    if !downloads_dir.starts_with(project_root.join(Project::CACHE_DIR)) {
+        bail!(
+            "downloads directory {} escapes the project cache",
+            downloads_dir.display()
+        );
+    }
+    Ok(downloads_dir)
+}
+
+fn prepare_mod_dir(downloads_dir: &Path, mod_id: u64) -> Result<PathBuf> {
+    let dir = downloads_dir.join(mod_id.to_string());
+    std::fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    let canonical = std::fs::canonicalize(&dir)
+        .with_context(|| format!("failed to resolve {}", dir.display()))?;
+    if !canonical.starts_with(downloads_dir) {
+        bail!(
+            "mod cache directory {} escapes the downloads cache",
+            canonical.display()
+        );
+    }
+    Ok(canonical)
 }
 
 /// Download a resolved file into `dest_dir`, returning the path to the archive.
@@ -141,17 +179,22 @@ pub fn download_file(
     game: &str,
     mod_id: u64,
     file: &ResolvedFile,
-    dest_dir: &Path,
+    downloads_dir: &Path,
     force: bool,
     progress: Option<&Downloads>,
 ) -> Result<PathBuf> {
-    std::fs::create_dir_all(dest_dir)
-        .with_context(|| format!("failed to create {}", dest_dir.display()))?;
-    let dest = archive_path(dest_dir, file);
+    let dest_dir = prepare_mod_dir(downloads_dir, mod_id)?;
+    let dest = archive_path(&dest_dir, file)?;
 
-    if dest.exists() && !force {
-        crate::vlog!("using cached {}", dest.display());
-        return Ok(dest);
+    if dest.exists() {
+        let canonical = util::canonicalize_inside(&dest, &dest_dir)?;
+        if std::fs::symlink_metadata(&dest)?.file_type().is_symlink() {
+            bail!("refusing to use symlinked cache archive {}", dest.display());
+        }
+        if !force {
+            crate::vlog!("using cached {}", canonical.display());
+            return Ok(canonical);
+        }
     }
 
     let source = client.download_url(game, mod_id, file.file_id)?;
@@ -163,4 +206,41 @@ pub fn download_file(
     client.download_to(&source.url, &dest, source.via_web, progress)?;
 
     Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downloads_root_must_remain_inside_the_project_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(Project::CACHE_DIR).join("downloads");
+        let canonical = prepare_downloads_dir(dir.path(), &downloads).unwrap();
+        assert!(canonical.starts_with(dir.path().join(Project::CACHE_DIR)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn downloads_root_rejects_external_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let external = dir.path().join("external");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::create_dir_all(project.join(Project::CACHE_DIR)).unwrap();
+        std::os::unix::fs::symlink(
+            &external,
+            project.join(Project::CACHE_DIR).join("downloads"),
+        )
+        .unwrap();
+
+        assert!(
+            prepare_downloads_dir(
+                &project,
+                &project.join(Project::CACHE_DIR).join("downloads")
+            )
+            .is_err()
+        );
+    }
 }

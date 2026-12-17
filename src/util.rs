@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 
 /// Compute the BLAKE3 checksum of a file.
@@ -214,6 +214,48 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
         file.sync_all()?;
         Ok(())
     }
+}
+
+/// Validate a portable, single archive filename.
+pub fn validate_file_name(name: &str) -> Result<()> {
+    let mut components = Path::new(name).components();
+    let single_normal_component =
+        matches!(components.next(), Some(std::path::Component::Normal(_)))
+            && components.next().is_none();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', ':'])
+        || !single_normal_component
+    {
+        bail!("unsafe archive filename `{name}`");
+    }
+    Ok(())
+}
+
+/// Validate a portable relative path using forward slashes.
+pub fn validate_relative_path(path: &str) -> Result<std::path::PathBuf> {
+    if path.is_empty() || path.starts_with(['/', '\\']) || path.contains(['\\', ':']) {
+        bail!("unsafe relative path `{path}`");
+    }
+    let parsed = Path::new(path);
+    let mut components = parsed.components();
+    if !components.all(|component| matches!(component, std::path::Component::Normal(_))) {
+        bail!("unsafe relative path `{path}`");
+    }
+    Ok(parsed.to_path_buf())
+}
+
+/// Resolve an existing path and verify that it remains beneath `root`.
+pub fn canonicalize_inside(path: &Path, root: &Path) -> Result<std::path::PathBuf> {
+    let root = std::fs::canonicalize(root)
+        .with_context(|| format!("failed to resolve {}", root.display()))?;
+    let path = std::fs::canonicalize(path)
+        .with_context(|| format!("failed to resolve {}", path.display()))?;
+    if !path.starts_with(&root) {
+        bail!("path {} escapes {}", path.display(), root.display());
+    }
+    Ok(path)
 }
 
 /// Resolve `path` against `base` unless it is already absolute.
@@ -564,6 +606,18 @@ mod tests {
         atomic_write_private(&path, b"x").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn validates_portable_archive_paths() {
+        assert!(validate_file_name("mod.zip").is_ok());
+        assert!(validate_file_name("../mod.zip").is_err());
+        assert!(validate_file_name("dir/mod.zip").is_err());
+        assert!(validate_file_name("C:/mod.zip").is_err());
+        assert!(validate_relative_path(".nmc/downloads/1/mod.zip").is_ok());
+        assert!(validate_relative_path("../mod.zip").is_err());
+        assert!(validate_relative_path("/tmp/mod.zip").is_err());
+        assert!(validate_relative_path(".nmc\\downloads\\mod.zip").is_err());
     }
 
     #[test]
