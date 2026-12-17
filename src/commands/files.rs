@@ -136,7 +136,8 @@ fn list_all(project: &Project, folders: bool) -> Result<()> {
     rows.sort_by(|a, b| util::natural_cmp(&a.0, &b.0).then_with(|| a.1.cmp(&b.1)));
     if folders {
         if rows.is_empty() {
-            bail!("no folders found in the downloaded archives");
+            println!("No folders found in the downloaded archives.");
+            return Ok(());
         }
         // Several files can share a folder; keep one row per (folder, mod).
         rows.dedup();

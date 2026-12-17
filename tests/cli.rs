@@ -541,3 +541,43 @@ file_ids = [10]
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files"), "{manifest}");
 }
+
+#[test]
+fn files_all_folders_accepts_archives_without_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 1
+name = "Example"
+direct = true
+file_ids = [10]
+"#,
+    )
+    .unwrap();
+    let downloads = dir.path().join(".nmc/downloads/1");
+    std::fs::create_dir_all(&downloads).unwrap();
+    {
+        use std::io::Write;
+        let file = std::fs::File::create(downloads.join("10-mod.zip")).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("root.esp", options).unwrap();
+        writer.write_all(b"x").unwrap();
+        writer.finish().unwrap();
+    }
+
+    let output = run(&["files", "--all", "--folders", "--no-pager"], dir.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("No folders found"), "{stdout}");
+}
