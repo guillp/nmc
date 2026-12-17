@@ -263,8 +263,9 @@ fn render_tree(folders: &[String]) -> Vec<String> {
     folders
         .iter()
         .map(|folder| {
+            let folder = util::sanitize(folder);
             let depth = folder.matches('/').count();
-            let name = folder.rsplit('/').next().unwrap_or(folder);
+            let name = folder.rsplit('/').next().unwrap_or(folder.as_str());
             format!("{}{name}", "  ".repeat(depth))
         })
         .collect()
@@ -722,6 +723,12 @@ file_ids = [42]
                 "Shared".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn render_tree_sanitizes_control_characters() {
+        let folders = vec!["\x1b[31mData".to_string()];
+        assert_eq!(render_tree(&folders), vec!["[31mData".to_string()]);
     }
 
     #[test]
