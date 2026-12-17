@@ -3,13 +3,16 @@
 //! Every format `.unarc-rs` knows is handled natively in pure Rust — `.zip`,
 //! `.7z`, `.rar` and many legacy formats — so no external tool is required.
 //!
-//! All entry paths are normalised and validated before use so that a malicious
-//! archive cannot escape the destination directory via `..` or absolute paths.
+//! All entry paths are normalised and validated before use. Extraction uses
+//! directory capabilities and refuses symlinks so an archive cannot escape the
+//! destination via traversal, absolute paths, or pre-existing links.
 
 use std::fs::File;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Component, Path};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use cap_std::{ambient_authority, fs::Dir};
 use unarc_rs::unified::{ArchiveFormat, ArchiveOptions, UnifiedArchive};
 
 use crate::error::Error;
@@ -32,6 +35,14 @@ pub fn detect(path: &Path) -> Option<ArchiveFormat> {
 /// Returns `None` for entries that are empty or attempt path traversal.
 pub fn normalize(name: &str) -> Option<String> {
     let name = name.replace('\\', "/");
+    // Reject absolute paths instead of silently turning them into relative
+    // ones. Colons are rejected on every platform so Windows drive paths and
+    // alternate data streams cannot become dangerous when a project moves
+    // between systems.
+    if name.starts_with('/') || name.split('/').any(|part| part.contains(':')) {
+        return None;
+    }
+
     let mut parts = Vec::new();
     for part in name.split('/') {
         match part {
@@ -136,6 +147,8 @@ pub fn extract(path: &Path, dest: &Path, options: &FileOptions) -> Result<()> {
     crate::vlog!("extracting {} into {}", path.display(), dest.display());
     std::fs::create_dir_all(dest)
         .with_context(|| format!("failed to create {}", dest.display()))?;
+    let root = Dir::open_ambient_dir(dest, ambient_authority())
+        .with_context(|| format!("failed to open destination {}", dest.display()))?;
 
     let mut archive = open(path)?;
     while let Some(entry) = archive
@@ -146,22 +159,80 @@ pub fn extract(path: &Path, dest: &Path, options: &FileOptions) -> Result<()> {
             archive.skip(&entry)?;
             continue;
         };
-        let out = dest.join(&name);
+        let relative = Path::new(&name);
         if entry.is_directory() {
-            std::fs::create_dir_all(&out)?;
+            ensure_directories(&root, relative).with_context(|| {
+                format!("failed to create directory {} in {}", name, dest.display())
+            })?;
             archive.skip(&entry)?;
             continue;
         }
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut file =
-            File::create(&out).with_context(|| format!("failed to create {}", out.display()))?;
+
+        let Some(file_name) = relative.file_name() else {
+            archive.skip(&entry)?;
+            continue;
+        };
+        let parent = ensure_directories(&root, relative.parent().unwrap_or_else(|| Path::new("")))
+            .with_context(|| format!("failed to create parent for {}", name))?;
+        let mut file = create_file_without_following(&parent, file_name)
+            .with_context(|| format!("failed to create {} in {}", name, dest.display()))?;
         archive.read_to(&entry, &mut file).with_context(|| {
             format!("failed to extract {} from {}", entry.name(), path.display())
         })?;
     }
     Ok(())
+}
+
+/// Open each path component as a directory capability, refusing symlinks and
+/// non-directories. Capability-based opening also prevents races from escaping
+/// the extraction root.
+fn ensure_directories(root: &Dir, path: &Path) -> Result<Dir> {
+    let mut current = root.try_clone()?;
+    for component in path.components() {
+        let Component::Normal(part) = component else {
+            bail!("invalid archive path {}", path.display());
+        };
+        match current.symlink_metadata(part) {
+            Ok(metadata) => {
+                if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                    bail!(
+                        "refusing to traverse non-directory or symlink {}",
+                        part.to_string_lossy()
+                    );
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => match current.create_dir(part) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            },
+            Err(error) => return Err(error.into()),
+        }
+        current = current.open_dir(part)?;
+    }
+    Ok(current)
+}
+
+/// Replace the directory entry itself, never the target of a symlink or
+/// hardlink, then atomically create a new regular file with `create_new`.
+fn create_file_without_following(
+    parent: &Dir,
+    name: &std::ffi::OsStr,
+) -> Result<cap_std::fs::File> {
+    match parent.symlink_metadata(name) {
+        Ok(metadata) => {
+            if metadata.is_dir() && !metadata.file_type().is_symlink() {
+                bail!("refusing to replace directory {}", name.to_string_lossy());
+            }
+            parent.remove_file(name)?;
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    Ok(parent.open_with(name, &options)?)
 }
 
 /// Open an archive, detecting its format from the content and, failing that,
@@ -186,7 +257,11 @@ mod tests {
     fn normalize_strips_and_rejects() {
         assert_eq!(normalize("./a/b.txt").as_deref(), Some("a/b.txt"));
         assert_eq!(normalize("a\\b\\c.txt").as_deref(), Some("a/b/c.txt"));
-        assert_eq!(normalize("/abs/path.txt").as_deref(), Some("abs/path.txt"));
+        assert_eq!(normalize("/abs/path.txt"), None);
+        assert_eq!(normalize("C:/abs/path.txt"), None);
+        assert_eq!(normalize("C:relative.txt"), None);
+        assert_eq!(normalize("\\\\server\\share\\file.txt"), None);
+        assert_eq!(normalize("file.txt:stream"), None);
         assert_eq!(normalize("a/../b.txt"), None);
         assert_eq!(normalize(".."), None);
         assert_eq!(normalize(""), None);
@@ -317,6 +392,50 @@ mod tests {
             ..FileOptions::default()
         };
         assert_eq!(target_path("a.txt", &options).as_deref(), Some("a.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extraction_does_not_follow_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("test.zip");
+        create_zip(&zip_path, &[("Data/pwned.txt", b"archive")]);
+        let out = dir.path().join("out");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, out.join("Data")).unwrap();
+
+        assert!(extract(&zip_path, &out, &FileOptions::default()).is_err());
+        assert!(!outside.join("pwned.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extraction_replaces_final_symlink_without_touching_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("test.zip");
+        create_zip(&zip_path, &[("mod.txt", b"archive")]);
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, b"original").unwrap();
+        symlink(&outside, out.join("mod.txt")).unwrap();
+
+        extract(&zip_path, &out, &FileOptions::default()).unwrap();
+
+        assert_eq!(std::fs::read(&outside).unwrap(), b"original");
+        assert_eq!(std::fs::read(out.join("mod.txt")).unwrap(), b"archive");
+        assert!(
+            !std::fs::symlink_metadata(out.join("mod.txt"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[test]
