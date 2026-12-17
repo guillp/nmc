@@ -10,12 +10,12 @@ pub type Result<T> = anyhow::Result<T>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "no nmc project found (looked for {manifest} in {start} and its parents); run `nmc init` to create one"
+        "no nmc project manifest found at the nearest project root (looked for {manifest} from {start} upward); run `nmc init` to create one"
     )]
     ProjectNotFound { manifest: String, start: String },
 
     #[error(
-        "no lock file found (looked for {lock} in {start} and its parents); run `nmc lock` to create one"
+        "no lock file found at the nearest project root (looked for {lock} from {start} upward); run `nmc lock` to create one"
     )]
     LockNotFound { lock: String, start: String },
 

@@ -9,6 +9,34 @@ use crate::lockfile::LockFile;
 use crate::manifest::Manifest;
 use crate::util;
 
+struct DiscoveredProject {
+    root: PathBuf,
+    has_manifest: bool,
+    has_lock: bool,
+}
+
+/// Find the nearest project marker, whether it is a manifest or a lock file.
+fn discover(start: &Path) -> Result<Option<DiscoveredProject>> {
+    let origin = std::path::absolute(start)
+        .with_context(|| format!("could not resolve {}", start.display()))?;
+    let mut dir = origin;
+    loop {
+        let has_manifest = dir.join(Project::MANIFEST).is_file();
+        let has_lock = dir.join(Project::LOCK).is_file();
+        if has_manifest || has_lock {
+            crate::vlog!("project root: {}", dir.display());
+            return Ok(Some(DiscoveredProject {
+                root: dir,
+                has_manifest,
+                has_lock,
+            }));
+        }
+        if !dir.pop() {
+            return Ok(None);
+        }
+    }
+}
+
 pub struct Project {
     pub root: PathBuf,
     pub manifest: Manifest,
@@ -20,20 +48,15 @@ impl Project {
     pub const LOCK: &'static str = "nmc.lock";
     pub const CACHE_DIR: &'static str = ".nmc";
 
-    /// Walk up from `start` looking for `nmc.toml`.
+    /// Walk up from `start` to the nearest project, which must have a manifest.
     pub fn discover_from(start: &Path) -> Result<PathBuf> {
+        if let Some(found) = discover(start)?
+            && found.has_manifest
+        {
+            return Ok(found.root);
+        }
         let origin = std::path::absolute(start)
             .with_context(|| format!("could not resolve {}", start.display()))?;
-        let mut dir = origin.clone();
-        loop {
-            if dir.join(Self::MANIFEST).is_file() {
-                crate::vlog!("project root: {}", dir.display());
-                return Ok(dir);
-            }
-            if !dir.pop() {
-                break;
-            }
-        }
         Err(Error::ProjectNotFound {
             manifest: Self::MANIFEST.to_string(),
             start: origin.display().to_string(),
@@ -150,20 +173,10 @@ pub struct LockedProject {
 }
 
 impl LockedProject {
-    /// Walk up from `start` looking for `nmc.lock`, returning its directory.
+    /// Find a lock at the nearest project root, without skipping a nearer
+    /// manifest that does not have its own lock.
     fn find_root(start: &Path) -> Result<Option<PathBuf>> {
-        let origin = std::path::absolute(start)
-            .with_context(|| format!("could not resolve {}", start.display()))?;
-        let mut dir = origin;
-        loop {
-            if dir.join(Project::LOCK).is_file() {
-                crate::vlog!("lock file root: {}", dir.display());
-                return Ok(Some(dir));
-            }
-            if !dir.pop() {
-                return Ok(None);
-            }
-        }
+        Ok(discover(start)?.and_then(|found| found.has_lock.then_some(found.root)))
     }
 
     /// Load the lock file rooted at `root`.
@@ -212,6 +225,20 @@ impl LockedProject {
 mod tests {
     use super::*;
 
+    fn write_lock(root: &Path) {
+        std::fs::write(
+            root.join(Project::LOCK),
+            serde_json::to_string(&serde_json::json!({
+                "version": 3,
+                "generated_at": 0,
+                "game": "game",
+                "mods": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn saving_a_manifest_invalidates_the_lock() {
         let dir = tempfile::tempdir().unwrap();
@@ -235,5 +262,43 @@ mod tests {
         assert!(!project.lock_path().exists());
         assert!(project.lock.is_none());
         assert!(project.manifest_path().is_file());
+    }
+
+    #[test]
+    fn nearest_manifest_does_not_fall_through_to_an_ancestor_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = dir.path().join("inner");
+        let nested = inner.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(dir.path().join(Project::LOCK), "not valid json").unwrap();
+        std::fs::write(inner.join(Project::MANIFEST), "").unwrap();
+
+        assert_eq!(Project::discover_from(&nested).unwrap(), inner);
+        assert!(LockedProject::try_load_at(&nested).unwrap().is_none());
+        assert!(LockedProject::load_at(&nested).is_err());
+    }
+
+    #[test]
+    fn nearest_lock_does_not_fall_through_to_an_ancestor_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = dir.path().join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(dir.path().join(Project::MANIFEST), "").unwrap();
+        write_lock(&inner);
+
+        assert!(Project::discover_from(&inner).is_err());
+        let locked = LockedProject::load_at(&inner).unwrap();
+        assert_eq!(locked.root, inner);
+    }
+
+    #[test]
+    fn lock_only_checkouts_are_still_discovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        write_lock(dir.path());
+
+        let locked = LockedProject::load_at(&nested).unwrap();
+        assert_eq!(locked.root, dir.path());
     }
 }
