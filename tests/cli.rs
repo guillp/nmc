@@ -278,3 +278,50 @@ fn nested_manifest_does_not_use_an_ancestor_lock() {
     assert!(!dir.path().join("outer-mods").exists());
     assert!(!inner.join("mods").exists());
 }
+
+#[test]
+fn unpinned_mod_configuration_uses_the_cached_file_id() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 1
+name = "Example"
+direct = true
+"#,
+    )
+    .unwrap();
+    let downloads = dir.path().join(".nmc/downloads/1");
+    std::fs::create_dir_all(&downloads).unwrap();
+    {
+        use std::io::Write;
+        let file = std::fs::File::create(downloads.join("42-mod.zip")).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("Wrapper/Data/foo.esp", options).unwrap();
+        writer.write_all(b"x").unwrap();
+        writer.finish().unwrap();
+    }
+
+    let output = run(
+        &["files", "1", "--strip-levels", "1", "--no-pager"],
+        dir.path(),
+    );
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Data/foo.esp"), "{stdout}");
+    assert!(!stdout.contains("Wrapper/Data/foo.esp"), "{stdout}");
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(manifest.contains("[files.42]"), "{manifest}");
+    assert!(manifest.contains("strip_levels = 1"), "{manifest}");
+}

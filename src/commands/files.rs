@@ -325,7 +325,7 @@ fn configure(
     args: &FilesArgs,
     archives: &[(u64, PathBuf)],
 ) -> Result<()> {
-    let target = target_file_id(project, mod_id, args.file)?;
+    let target = target_file_id(project, mod_id, args.file, archives)?;
     let Some((_, path)) = archives
         .iter()
         .find(|(file_id, _)| *file_id == target)
@@ -397,9 +397,14 @@ fn configure(
     Ok(())
 }
 
-/// The file id a directive applies to: the one requested, or the mod's only
-/// file.
-fn target_file_id(project: &Project, mod_id: u64, requested: Option<u64>) -> Result<u64> {
+/// The file id a directive applies to: the one requested, the mod's only pin,
+/// or an unambiguous downloaded archive.
+fn target_file_id(
+    project: &Project,
+    mod_id: u64,
+    requested: Option<u64>,
+    archives: &[(u64, PathBuf)],
+) -> Result<u64> {
     if let Some(file_id) = requested {
         return Ok(file_id);
     }
@@ -409,10 +414,35 @@ fn target_file_id(project: &Project, mod_id: u64, requested: Option<u64>) -> Res
         .map(|entry| entry.effective_file_ids())
         .unwrap_or_default();
     match file_ids.as_slice() {
-        [only] => Ok(*only),
-        [] => bail!("mod {mod_id} has no pinned file; add one with `nmc add <mod> --file <id>`"),
+        [only] => return Ok(*only),
+        [] => {}
         _ => bail!("mod {mod_id} has several files; pass --file <id>"),
     }
+
+    let mut archive_ids: Vec<u64> = archives
+        .iter()
+        .map(|(file_id, _)| *file_id)
+        .filter(|file_id| *file_id != 0)
+        .collect();
+    archive_ids.sort_unstable();
+    archive_ids.dedup();
+    if let [only] = archive_ids.as_slice() {
+        return Ok(*only);
+    }
+    if archives.len() == 1
+        && let Some(file_id) = cache_file_id(&archives[0].1)
+    {
+        return Ok(file_id);
+    }
+    bail!("mod {mod_id} has no pinned file or unambiguous downloaded archive; pass --file <id>")
+}
+
+fn cache_file_id(path: &Path) -> Option<u64> {
+    let (id, rest) = path.file_name()?.to_str()?.split_once('-')?;
+    if rest.is_empty() {
+        return None;
+    }
+    id.parse().ok()
 }
 
 /// `strip_levels` must leave something behind for every entry.
@@ -474,7 +504,15 @@ fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
                 match std::fs::read_dir(&dir) {
                     Ok(entries) => entries
                         .flatten()
-                        .map(|entry| (file_id, entry.path()))
+                        .map(|entry| {
+                            let path = entry.path();
+                            let file_id = if file_id == 0 {
+                                cache_file_id(&path).unwrap_or(0)
+                            } else {
+                                file_id
+                            };
+                            (file_id, path)
+                        })
                         .collect(),
                     Err(_) => Vec::new(),
                 }
@@ -555,6 +593,24 @@ mod tests {
         let archives = archives_for(&project, 125);
         assert_eq!(archives.len(), 1);
         assert!(archives[0].1.ends_with("x.zip"));
+    }
+
+    #[test]
+    fn unpinned_configuration_infers_only_unambiguous_file_ids() {
+        let project = empty_project(PathBuf::from("/tmp"));
+        let locked = vec![(42, PathBuf::from("/tmp/archive.zip"))];
+        assert_eq!(target_file_id(&project, 125, None, &locked).unwrap(), 42);
+
+        let cached = vec![(0, PathBuf::from("/tmp/42-mod.zip"))];
+        assert_eq!(target_file_id(&project, 125, None, &cached).unwrap(), 42);
+
+        let legacy = vec![(0, PathBuf::from("/tmp/mod.zip"))];
+        assert!(target_file_id(&project, 125, None, &legacy).is_err());
+        let multiple = vec![
+            (1, PathBuf::from("/tmp/1-a.zip")),
+            (2, PathBuf::from("/tmp/2-b.zip")),
+        ];
+        assert!(target_file_id(&project, 125, None, &multiple).is_err());
     }
 
     #[test]
