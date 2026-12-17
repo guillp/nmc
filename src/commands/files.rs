@@ -25,9 +25,10 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
             || args.strip_levels.is_some()
             || args.add_level.is_some()
             || !args.ignore.is_empty()
+            || args.file.is_some()
         {
             bail!(
-                "--all/--conflicts cannot be combined with --clear/--strip-levels/--add-level/--ignore, which apply to one file"
+                "--all/--conflicts cannot be combined with --file/--clear/--strip-levels/--add-level/--ignore, which apply to one file"
             );
         }
         if args.conflicts {
