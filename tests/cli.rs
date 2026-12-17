@@ -283,6 +283,11 @@ direct = true
         let output = run(&args, dir.path());
         assert!(!output.status.success(), "{args:?}");
         assert!(
+            output.stdout.is_empty(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
             String::from_utf8_lossy(&output.stderr).contains("does not match"),
             "{}",
             String::from_utf8_lossy(&output.stderr)
