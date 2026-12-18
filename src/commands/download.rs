@@ -210,8 +210,7 @@ fn execute(
 fn is_cached(downloads_dir: &Path, mod_id: u64, file: &ResolvedFile, force: bool) -> Result<bool> {
     let dir = downloads_dir.join(mod_id.to_string());
     let current = resolve::archive_path(&dir, file)?;
-    let legacy_usable = file.blake3.is_some() && dir.join(&file.file_name).is_file();
-    Ok(!force && (current.exists() || legacy_usable))
+    Ok(!force && current.exists())
 }
 
 /// Whether the locked project has files that still need downloading.
@@ -224,8 +223,7 @@ fn has_pending_work(lock: &LockFile, downloads_dir: &Path, force: bool) -> Resul
         for file in &locked_mod.files {
             util::validate_file_name(&file.file_name)?;
             let current = dir.join(cache_file_name(file.file_id, &file.file_name));
-            let legacy_usable = file.blake3.is_some() && dir.join(&file.file_name).is_file();
-            if force || (!current.exists() && !legacy_usable) {
+            if force || !current.exists() {
                 return Ok(true);
             }
         }

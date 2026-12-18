@@ -166,7 +166,7 @@ direct = true
     std::fs::write(
         dir.path().join("nmc.lock"),
         serde_json::to_string(&serde_json::json!({
-            "version": 4,
+            "version": 1,
             "generated_at": 0,
             "game": "baldursgate3",
             "mods": []
@@ -255,7 +255,7 @@ direct = true
     std::fs::write(
         dir.path().join("nmc.lock"),
         serde_json::to_string(&serde_json::json!({
-            "version": 4,
+            "version": 1,
             "generated_at": 0,
             "game": "game",
             "mods": []
@@ -316,7 +316,7 @@ fn nested_manifest_does_not_use_an_ancestor_lock() {
     std::fs::write(
         dir.path().join("nmc.lock"),
         serde_json::to_string(&serde_json::json!({
-            "version": 4,
+            "version": 1,
             "generated_at": 0,
             "game": "game",
             "target": "outer-mods",

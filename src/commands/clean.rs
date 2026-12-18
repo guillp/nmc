@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cache as cache_metadata;
 use crate::cli::CleanArgs;
-use crate::lockfile::{CACHE_ID_LOCK_VERSION, cache_file_name, legacy_archive_path};
+use crate::lockfile::cache_file_name;
 use crate::project::Project;
 use crate::util;
 
@@ -139,32 +139,13 @@ fn build_keep(project: &Project) -> Keep {
                                 .ok()
                                 .map(Path::to_path_buf)
                         }
-                        None if lock.version < CACHE_ID_LOCK_VERSION => {
-                            Some(Path::new(&locked_mod.id.to_string()).join(&file.file_name))
-                        }
                         None => Some(
                             Path::new(&locked_mod.id.to_string())
                                 .join(cache_file_name(file.file_id, &file.file_name)),
                         ),
                     };
-                    let current_exists = current_relative
-                        .as_ref()
-                        .is_some_and(|relative| project.downloads_dir().join(relative).exists());
                     if let Some(relative) = &current_relative {
                         keep_archive(&mut paths, relative);
-                    }
-
-                    // A current lock can be written before its verified legacy
-                    // archive has been copied to the new file-id path.
-                    if file.blake3.is_some() && !current_exists {
-                        let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
-                        let legacy_absolute = project.root.join(&legacy);
-                        if legacy_absolute.is_file()
-                            && let Ok(relative) =
-                                legacy_absolute.strip_prefix(project.downloads_dir())
-                        {
-                            keep_archive(&mut paths, relative);
-                        }
                     }
                 }
             }
@@ -459,66 +440,5 @@ mod tests {
         let keep = build_keep(&project);
         assert!(keep.contains(Path::new("125/1-a.zip")));
         assert!(keep.contains(Path::new("125/2-b.zip")));
-    }
-
-    #[test]
-    fn old_locks_without_archive_paths_keep_the_legacy_path() {
-        use crate::lockfile::{LockFile, LockedFile, LockedMod};
-        use crate::manifest::{Manifest, ModEntry, ProjectInfo};
-        use std::collections::BTreeMap;
-
-        let project = Project {
-            root: PathBuf::from("/tmp/x"),
-            manifest: Manifest {
-                project: ProjectInfo {
-                    name: "t".into(),
-                    game: "g".into(),
-                    target: None,
-                    excluded_mods: Vec::new(),
-                    ignore_files: Vec::new(),
-                },
-                collections: Vec::new(),
-                mods: vec![ModEntry {
-                    id: 125,
-                    name: None,
-                    version: None,
-                    direct: true,
-                    ordered: false,
-                    collections: Vec::new(),
-                    file_ids: Vec::new(),
-                    collection_files: BTreeMap::new(),
-                }],
-                files: BTreeMap::new(),
-            },
-            lock: Some(LockFile {
-                version: 3,
-                generated_at: 0,
-                game: "g".into(),
-                manifest_digest: None,
-                target: None,
-                collections: Vec::new(),
-                mods: vec![LockedMod {
-                    id: 125,
-                    name: "m".into(),
-                    version: None,
-                    collections: Vec::new(),
-                    files: vec![LockedFile {
-                        file_id: 1,
-                        name: "f".into(),
-                        file_name: "x.zip".into(),
-                        version: None,
-                        category: None,
-                        size: None,
-                        blake3: None,
-                        archive: None,
-                        options: Default::default(),
-                    }],
-                }],
-                conflicts: Vec::new(),
-            }),
-        };
-
-        let keep = build_keep(&project);
-        assert!(keep.contains(Path::new("125/x.zip")));
     }
 }

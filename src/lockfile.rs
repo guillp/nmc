@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::FileOptions;
 use crate::util;
 
-pub const LOCK_VERSION: u32 = 5;
-pub const CACHE_ID_LOCK_VERSION: u32 = 4;
+pub const LOCK_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockFile {
@@ -94,9 +93,9 @@ impl LockFile {
 
     /// Validate the version, checksums, and filesystem paths before lock I/O.
     pub fn validate(&self) -> Result<()> {
-        if self.version > LOCK_VERSION {
+        if self.version != LOCK_VERSION {
             bail!(
-                "unsupported lock file version {} (maximum supported version is {LOCK_VERSION})",
+                "unsupported lock file version {} (expected version {LOCK_VERSION})",
                 self.version
             );
         }
@@ -150,10 +149,7 @@ impl LockFile {
                     })?;
                     let expected =
                         expected_archive_path(locked_mod.id, file.file_id, &file.file_name);
-                    let legacy = legacy_archive_path(locked_mod.id, &file.file_name);
-                    let valid = actual == expected
-                        || (self.version < CACHE_ID_LOCK_VERSION && actual == legacy);
-                    if !valid {
+                    if actual != expected {
                         bail!(
                             "archive path `{archive}` for mod {} file {} does not match `{}`",
                             locked_mod.id,
@@ -208,13 +204,6 @@ pub fn expected_archive_path(mod_id: u64, file_id: u64, file_name: &str) -> Path
         .join("downloads")
         .join(mod_id.to_string())
         .join(cache_file_name(file_id, file_name))
-}
-
-pub fn legacy_archive_path(mod_id: u64, file_name: &str) -> PathBuf {
-    Path::new(".nmc")
-        .join("downloads")
-        .join(mod_id.to_string())
-        .join(file_name)
 }
 
 #[cfg(test)]
@@ -296,9 +285,6 @@ mod tests {
                 .validate()
                 .is_err()
         );
-        let mut legacy = lock("x.zip", ".nmc/downloads/125/x.zip");
-        legacy.version = 3;
-        assert!(legacy.validate().is_ok());
         assert!(
             lock("../x.zip", ".nmc/downloads/125/../x.zip")
                 .validate()
@@ -319,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_future_versions_and_invalid_checksums() {
+    fn rejects_other_versions_and_invalid_checksums() {
         let mut lock = serde_json::from_value::<LockFile>(serde_json::json!({
             "version": LOCK_VERSION,
             "generated_at": 0,

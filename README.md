@@ -188,16 +188,16 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
 - **`nmc.lock`** — the resolved, reproducible state: exact mod versions,
   the archive files for each mod with their BLAKE3 checksums,
   and every file conflict with the mods involved and the winner.
-  Current locks also record a semantic manifest digest. When both files are present,
+  The JSON lock carries a `version` field, currently `1`; any other value is rejected.
+  Locks also record a semantic manifest digest. When both files are present,
   lock-driven commands refuse a missing or mismatched digest; run `nmc lock` after
   editing the manifest or changing mods, order, or extraction options. Lock-only
   checkouts remain supported.
 - **`.nmc/`** — local cache of downloaded archives (kept out of version control).
-  Current archives are named `<file_id>-<file_name>` so equal filenames from different
-  file versions cannot collide. Legacy v3 cache entries are reused only after their
-  locked BLAKE3 checksum matches, then copied to the new name without deleting the old file.
+  Archives are named `<file_id>-<file_name>` so equal filenames from different
+  file versions cannot collide.
   Verified downloads record a `.nmc.json` sidecar tying each archive to its file ID.
-  Configuration of an unpinned mod uses that metadata or lock data; ambiguous legacy
+  Configuration of an unpinned mod uses that metadata or lock data; ambiguous
   caches require `--file <id>` or a fresh `nmc lock` rather than guessing from filenames.
 
 ### Per-File Extraction Options
@@ -265,7 +265,7 @@ Mods are extracted in load order, so when two mods ship the same path the later 
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
   Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update`
   can advance to a newer default; explicit file selections stay pinned.
-- Current lockfiles require a BLAKE3 checksum for every extracted archive.
+- Lockfiles require a BLAKE3 checksum for every extracted archive.
   A lock created with `lock --no-download` may therefore require `nmc download`
   before extraction; `--no-verify` is the explicit bypass. Offline conflict data
   is reused only for an identical resolution and is always accompanied by an

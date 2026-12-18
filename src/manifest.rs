@@ -198,32 +198,6 @@ impl Manifest {
         self.files.get(&file_id).cloned().unwrap_or_default()
     }
 
-    /// Move file ids written by older versions (which stored collection pins in
-    /// `file_ids`) into `collection_files`, so a collection update can prune
-    /// exactly the pins it contributed. Direct mods keep their `file_ids`.
-    ///
-    /// This preserves the effective file set, so resolution is unaffected.
-    /// Returns true when anything was migrated, so the caller can persist it.
-    pub fn migrate(&mut self) -> bool {
-        let mut changed = false;
-        for entry in &mut self.mods {
-            if entry.direct
-                || entry.file_ids.is_empty()
-                || entry.collections.is_empty()
-                || !entry.collection_files.is_empty()
-            {
-                continue;
-            }
-            let collections = entry.collections.clone();
-            for slug in collections {
-                entry.collection_files.insert(slug, entry.file_ids.clone());
-            }
-            entry.file_ids.clear();
-            changed = true;
-        }
-        changed
-    }
-
     /// Like [`Self::file_options`], but with the project-wide `ignore_files`
     /// folded in. Use this for anything that reads or writes the archives.
     pub fn effective_file_options(&self, file_id: u64) -> FileOptions {
@@ -330,39 +304,6 @@ mod tests {
         };
         // Direct pins first, then collection pins, de-duplicated.
         assert_eq!(entry.effective_file_ids(), vec![1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn migrate_moves_collection_pins_out_of_file_ids() {
-        let text = r#"
-[project]
-name = "x"
-game = "g"
-
-[[mods]]
-id = 1
-collections = ["abc"]
-file_ids = [10, 11]
-
-[[mods]]
-id = 2
-direct = true
-file_ids = [20]
-"#;
-        let mut manifest: Manifest = toml::from_str(text).unwrap();
-        manifest.migrate();
-
-        // The collection mod's pins move to `collection_files`...
-        let m1 = manifest.find_mod(1).unwrap();
-        assert!(m1.file_ids.is_empty());
-        assert_eq!(m1.collection_files.get("abc"), Some(&vec![10, 11]));
-        // ...and the effective set is unchanged.
-        assert_eq!(m1.effective_file_ids(), vec![10, 11]);
-
-        // A direct mod keeps its pins.
-        let m2 = manifest.find_mod(2).unwrap();
-        assert_eq!(m2.file_ids, vec![20]);
-        assert!(m2.collection_files.is_empty());
     }
 
     #[test]

@@ -37,16 +37,15 @@ fn discover(start: &Path) -> Result<Option<DiscoveredProject>> {
     }
 }
 
-fn read_manifest(root: &Path) -> Result<(Manifest, bool)> {
+fn read_manifest(root: &Path) -> Result<Manifest> {
     let path = root.join(Project::MANIFEST);
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let mut manifest: Manifest =
+    let manifest: Manifest =
         toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))?;
     util::validate_game_domain(&manifest.project.game)
         .with_context(|| format!("invalid game domain in {}", path.display()))?;
-    let migrated = manifest.migrate();
-    Ok((manifest, migrated))
+    Ok(manifest)
 }
 
 fn ensure_lock_digest(root: &Path, lock: &LockFile, digest: &str) -> Result<()> {
@@ -64,7 +63,7 @@ fn ensure_lock_fresh(root: &Path, lock: &LockFile) -> Result<()> {
     if !root.join(Project::MANIFEST).is_file() {
         return Ok(());
     }
-    let (manifest, _) = read_manifest(root)?;
+    let manifest = read_manifest(root)?;
     ensure_lock_digest(root, lock, &manifest.digest()?)
 }
 
@@ -97,7 +96,7 @@ impl Project {
 
     /// Load the project rooted at `root`.
     pub fn load(root: PathBuf) -> Result<Self> {
-        let (manifest, migrated) = read_manifest(&root)?;
+        let manifest = read_manifest(&root)?;
         let lock_path = root.join(Self::LOCK);
         let lock = if lock_path.is_file() {
             let text = std::fs::read_to_string(&lock_path)
@@ -111,15 +110,11 @@ impl Project {
             None
         };
 
-        let mut project = Self {
+        Ok(Self {
             root,
             manifest,
             lock,
-        };
-        if migrated {
-            project.save_manifest()?;
-        }
-        Ok(project)
+        })
     }
 
     /// Discover and load the project starting from `start`.
@@ -262,7 +257,7 @@ mod tests {
         std::fs::write(
             root.join(Project::LOCK),
             serde_json::to_string(&serde_json::json!({
-                "version": 3,
+                "version": crate::lockfile::LOCK_VERSION,
                 "generated_at": 0,
                 "game": "game",
                 "mods": []
@@ -328,39 +323,6 @@ mod tests {
 
         assert_eq!(std::fs::read(project.lock_path()).unwrap(), original);
         assert!(project.lock.is_some());
-    }
-
-    #[test]
-    fn resolution_neutral_migration_preserves_lock_freshness() {
-        let dir = tempfile::tempdir().unwrap();
-        let original = r#"
-[project]
-name = "test"
-game = "game"
-
-[[collections]]
-slug = "abc"
-revision = 1
-
-[[mods]]
-id = 1
-collections = ["abc"]
-file_ids = [10]
-"#;
-        let mut migrated: Manifest = toml::from_str(original).unwrap();
-        assert!(migrated.migrate());
-        let lock = lock_with_digest(migrated.digest().unwrap());
-        std::fs::write(dir.path().join(Project::MANIFEST), original).unwrap();
-        std::fs::write(
-            dir.path().join(Project::LOCK),
-            serde_json::to_string(&lock).unwrap(),
-        )
-        .unwrap();
-
-        let project = Project::load(dir.path().to_path_buf()).unwrap();
-
-        assert!(project.lock_path().is_file());
-        project.ensure_lock_current().unwrap();
     }
 
     #[test]

@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::archive;
 use crate::cli::ExtractArgs;
-use crate::lockfile::{CACHE_ID_LOCK_VERSION, LOCK_VERSION, LockedFile};
+use crate::lockfile::LockedFile;
 use crate::progress::Collecting;
 use crate::project::{LockedProject, Project};
 use crate::util;
@@ -18,23 +18,10 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     let project = LockedProject::load_at(project_path)?;
     let lock = &project.lock;
 
-    // Extraction options live in the lock; a lock written before they were
-    // recorded would extract with defaults, so warn rather than do it silently.
-    if lock.version < LOCK_VERSION {
-        eprintln!(
-            "warning: {} is out of date (lock v{} < v{}); extraction options may be missing. \
-             Run `nmc lock` to refresh it.",
-            project.root.join(Project::LOCK).display(),
-            lock.version,
-            LOCK_VERSION
-        );
-    }
-
     let total: u64 = lock.mods.iter().map(|m| m.files.len() as u64).sum();
 
     // Preflight every input before creating or replacing the target.
     let mut archives: Vec<(&LockedFile, PathBuf)> = Vec::new();
-    let mut warned_missing_checksum = false;
     let mut cache_root: Option<PathBuf> = None;
     for locked_mod in &lock.mods {
         for file in &locked_mod.files {
@@ -72,20 +59,12 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
                             );
                         }
                     }
-                    None if lock.version >= CACHE_ID_LOCK_VERSION => {
+                    None => {
                         bail!(
                             "mod {} file {} has no BLAKE3 checksum; run `nmc download` or pass `--no-verify` to skip verification",
                             locked_mod.id,
                             file.file_id
                         );
-                    }
-                    None => {
-                        if !warned_missing_checksum {
-                            eprintln!(
-                                "warning: legacy lock has missing checksums; verification is incomplete. Run `nmc download` or `nmc lock` to refresh it"
-                            );
-                            warned_missing_checksum = true;
-                        }
                     }
                 }
             }
@@ -379,6 +358,7 @@ fn ensure_safe_clean_target(target: &Path, project_root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lockfile::LOCK_VERSION;
     use std::io::Write;
 
     fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {

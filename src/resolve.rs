@@ -160,11 +160,6 @@ pub fn archive_path(dest_dir: &Path, file: &ResolvedFile) -> Result<PathBuf> {
     Ok(dest_dir.join(cache_file_name(file.file_id, &file.file_name)))
 }
 
-pub fn legacy_archive_path(dest_dir: &Path, file: &ResolvedFile) -> Result<PathBuf> {
-    util::validate_file_name(&file.file_name)?;
-    Ok(dest_dir.join(&file.file_name))
-}
-
 /// Create and canonicalize the downloads root, rejecting symlinks that lead
 /// outside the project. The returned path is safe to use for subsequent I/O.
 pub fn prepare_downloads_dir(project_root: &Path, downloads_dir: &Path) -> Result<PathBuf> {
@@ -250,46 +245,9 @@ fn verify_checksum(path: &Path, expected: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Copy a legacy cache entry to its file-ID-qualified path. The copy is
-/// verified before it is accepted; the legacy file is left for `nmc clean`.
-fn copy_verified_legacy(
-    legacy: &Path,
-    dest: &Path,
-    dest_dir: &Path,
-    expected: &str,
-) -> Result<PathBuf> {
-    let legacy = cached_file(legacy, dest_dir)?;
-    let mut source = std::fs::File::open(&legacy)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    let mut target = options.open(dest)?;
-    let copy_result = (|| -> Result<()> {
-        std::io::copy(&mut source, &mut target)?;
-        target.sync_all()?;
-        Ok(())
-    })();
-    drop(source);
-    drop(target);
-    if let Err(error) = copy_result {
-        let _ = std::fs::remove_file(dest);
-        return Err(error).with_context(|| format!("failed to copy {}", legacy.display()));
-    }
-    if let Err(error) = verify_checksum(dest, Some(expected)) {
-        let _ = std::fs::remove_file(dest);
-        return Err(error).with_context(|| {
-            format!(
-                "legacy cache archive {} does not match its locked checksum; run `nmc download --force`",
-                legacy.display()
-            )
-        });
-    }
-    Ok(dest.to_path_buf())
-}
-
 /// Download a resolved file into `downloads_dir`, returning its path.
 ///
-/// Existing files are reused only after checking any known checksum. Legacy
-/// paths are considered only when such a checksum establishes their identity.
+/// An existing file is reused only after checking any known checksum.
 pub fn download_file(
     client: &NexusClient,
     game: &str,
@@ -316,13 +274,6 @@ pub fn download_file(
             }
             crate::vlog!("using cached {}", canonical.display());
             return Ok(canonical);
-        }
-    } else if !force && let Some(expected) = file.blake3.as_deref() {
-        let legacy = legacy_archive_path(&dest_dir, file)?;
-        if legacy.exists() {
-            let copied = copy_verified_legacy(&legacy, &dest, &dest_dir, expected)?;
-            cache::write(&copied, file.file_id)?;
-            return Ok(copied);
         }
     }
 
@@ -463,32 +414,6 @@ mod tests {
             download_file(&client(), "game", 125, &file, &downloads, false, None).unwrap_err();
         assert!(error.to_string().contains("invalid"));
         assert_eq!(std::fs::read(path).unwrap(), b"tampered");
-    }
-
-    #[test]
-    fn legacy_cache_requires_a_matching_checksum() {
-        let dir = tempfile::tempdir().unwrap();
-        let downloads = prepare_downloads_dir(
-            dir.path(),
-            &dir.path().join(Project::CACHE_DIR).join("downloads"),
-        )
-        .unwrap();
-        let mod_dir = downloads.join("125");
-        std::fs::create_dir_all(&mod_dir).unwrap();
-        let legacy = mod_dir.join("same.zip");
-        std::fs::write(&legacy, b"legacy").unwrap();
-        let file = resolved_file(1, Some(blake3::hash(b"legacy").to_hex().to_string()));
-
-        let copied = download_file(&client(), "game", 125, &file, &downloads, false, None).unwrap();
-        assert_eq!(std::fs::read(&copied).unwrap(), b"legacy");
-        assert_eq!(cache::file_id(&copied), Some(1));
-        assert!(legacy.is_file());
-
-        std::fs::remove_file(archive_path(&mod_dir, &file).unwrap()).unwrap();
-        let wrong = resolved_file(1, Some(blake3::hash(b"different").to_hex().to_string()));
-        assert!(download_file(&client(), "game", 125, &wrong, &downloads, false, None).is_err());
-        assert!(!archive_path(&mod_dir, &wrong).unwrap().exists());
-        assert_eq!(std::fs::read(legacy).unwrap(), b"legacy");
     }
 
     #[cfg(unix)]

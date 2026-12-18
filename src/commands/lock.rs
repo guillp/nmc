@@ -229,10 +229,7 @@ fn download_archives(
     let mut total_bytes = 0u64;
     for (mod_id, file) in &jobs {
         let dir = downloads_dir.join(mod_id.to_string());
-        let current_exists = resolve::archive_path(&dir, file)?.exists();
-        let legacy_usable =
-            file.blake3.is_some() && resolve::legacy_archive_path(&dir, file)?.is_file();
-        if current_exists || legacy_usable {
+        if resolve::archive_path(&dir, file)?.exists() {
             continue;
         }
         files_total += 1;
