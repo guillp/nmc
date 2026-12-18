@@ -1,5 +1,7 @@
 # nmc — NexusMods CLI
 
+[![CI](https://github.com/guillp/nmc/actions/workflows/ci.yml/badge.svg)](https://github.com/guillp/nmc/actions/workflows/ci.yml)
+
 `nmc` is a package manager for [NexusMods](https://www.nexusmods.com/) mods and collections.
 You declare the mods you want in a small manifest, and `nmc` resolves versions, downloads archives,
 records checksums, detects file conflicts,
@@ -28,11 +30,28 @@ no external `unrar`/`7z` binary is required.
 
 ## Install
 
-Either download the binary from the releases, or build your own locally:
+Download a prebuilt binary from the [releases](https://github.com/guillp/nmc/releases)
+(Linux x86_64/arm64, macOS, Windows — each with a SHA-256 `checksums.txt`):
 
 ```sh
-cargo install --path .
+curl -LO https://github.com/guillp/nmc/releases/latest/download/nmc-<version>-x86_64-unknown-linux-musl.tar.gz
+curl -LO https://github.com/guillp/nmc/releases/latest/download/checksums.txt
+sha256sum -c checksums.txt --ignore-missing
+tar -xzf nmc-<version>-x86_64-unknown-linux-musl.tar.gz
 ```
+
+Or build/install from source (also installs from crates.io once published):
+
+```sh
+cargo install --path .   # from a checkout
+cargo install nmc       # from crates.io
+```
+
+### Releasing
+
+Push a tag like `v0.2.0` to build binaries for all targets, publish a GitHub release
+with checksums, and (for non-prerelease tags) publish the crate to crates.io.
+Tags containing `-` (e.g. `v0.2.0-rc.1`) produce prereleases and skip crates.io.
 
 ## Configure
 

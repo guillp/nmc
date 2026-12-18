@@ -300,9 +300,12 @@ mod tests {
     #[test]
     fn downloads_root_must_remain_inside_the_project_cache() {
         let dir = tempfile::tempdir().unwrap();
-        let downloads = dir.path().join(Project::CACHE_DIR).join("downloads");
-        let canonical = prepare_downloads_dir(dir.path(), &downloads).unwrap();
-        assert!(canonical.starts_with(dir.path().join(Project::CACHE_DIR)));
+        // The tempdir may sit behind a symlink (e.g. /var -> /private/var on
+        // macOS), so compare against the canonical root.
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let downloads = root.join(Project::CACHE_DIR).join("downloads");
+        let canonical = prepare_downloads_dir(&root, &downloads).unwrap();
+        assert!(canonical.starts_with(root.join(Project::CACHE_DIR)));
     }
 
     fn api_file(file_id: u64, uploaded_timestamp: i64) -> ModFile {
