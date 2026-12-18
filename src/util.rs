@@ -671,6 +671,7 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_writes_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
