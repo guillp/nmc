@@ -4,9 +4,13 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      days: 12
     open-pull-requests-limit: 5
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      days: 12
     open-pull-requests-limit: 5
