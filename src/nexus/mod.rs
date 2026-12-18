@@ -34,6 +34,12 @@ use models::*;
 pub const DEFAULT_BASE: &str = "https://api.nexusmods.com/v1";
 pub const DEFAULT_GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
 
+/// Environment variables overriding the API endpoints (useful for mirrors and
+/// for tests running against a local stub). When either is set to a plain-HTTP
+/// URL, the API client allows HTTP for those endpoints.
+pub const API_BASE_ENV: &str = "NMC_API_BASE";
+pub const GRAPHQL_URL_ENV: &str = "NMC_GRAPHQL_URL";
+
 /// The website endpoint that mints a download URL for a signed-in user.
 pub const WEB_DOWNLOAD_URL: &str =
     "https://www.nexusmods.com/Core/Libs/Common/Managers/Downloads?GenerateDownloadUrl";
@@ -131,6 +137,20 @@ fn web_redirect_policy() -> reqwest::redirect::Policy {
     })
 }
 
+/// Read an endpoint override from the environment, validating that it parses
+/// as an absolute URL.
+fn endpoint_override(var: &str) -> Result<Option<String>> {
+    let value = match std::env::var(var) {
+        Ok(value) => value.trim().to_string(),
+        Err(_) => return Ok(None),
+    };
+    if value.is_empty() {
+        return Ok(None);
+    }
+    Url::parse(&value).with_context(|| format!("invalid URL in {var}: {value}"))?;
+    Ok(Some(value))
+}
+
 /// A browser-like User-Agent, required by the website download endpoint.
 pub const BROWSER_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:156.0) Gecko/20100101 Firefox/156.0";
@@ -169,10 +189,17 @@ pub struct NexusClient {
 impl NexusClient {
     /// Create a client. The API key and session cookie are both optional.
     pub fn new(api_key: Option<String>, cookies: Option<String>) -> Result<Self> {
+        let base = endpoint_override(API_BASE_ENV)?.unwrap_or_else(|| DEFAULT_BASE.to_string());
+        let graphql_url =
+            endpoint_override(GRAPHQL_URL_ENV)?.unwrap_or_else(|| DEFAULT_GRAPHQL.to_string());
+        // Plain HTTP is only accepted when the endpoints were explicitly
+        // overridden (e.g. a local stub in tests); the defaults stay HTTPS-only.
+        let allow_insecure =
+            base.starts_with("http://") || graphql_url.starts_with("http://");
         let http = HttpClient::builder()
             .user_agent(USER_AGENT)
             .http1_title_case_headers()
-            .https_only(true)
+            .https_only(!allow_insecure)
             .redirect(api_redirect_policy())
             .build()
             .context("failed to build the HTTP client")?;
@@ -209,8 +236,8 @@ impl NexusClient {
             http,
             download_http,
             web_http,
-            base: DEFAULT_BASE.to_string(),
-            graphql_url: DEFAULT_GRAPHQL.to_string(),
+            base,
+            graphql_url,
             api_key,
             cookies,
             game_ids: Mutex::new(HashMap::new()),

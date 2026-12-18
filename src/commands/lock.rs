@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::cli::LockArgs;
 use crate::commands::nexus_client;
@@ -18,6 +18,18 @@ use crate::{archive, conflict};
 
 pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
+    if args.check {
+        if project.lock.is_none() {
+            bail!("no {} found; run `nmc lock` to create one", Project::LOCK);
+        }
+        project.ensure_lock_current()?;
+        println!(
+            "{} is up to date with {}",
+            util::sanitize(&project.lock_path().display().to_string()),
+            util::sanitize(&project.manifest_path().display().to_string())
+        );
+        return Ok(());
+    }
     let client = nexus_client()?;
     let resolved = resolve_all(&project, &client)?;
     let lock = build_lock(&project, &client, &resolved, !args.no_download)?;

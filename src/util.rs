@@ -420,9 +420,15 @@ pub fn page(text: &str) -> Result<()> {
     let configured = std::env::var("PAGER")
         .ok()
         .filter(|pager| !pager.trim().is_empty());
+    // `-R` lets ANSI styling through; drop it when the user asked for no color.
+    let default_pager = if std::env::var_os("NO_COLOR").is_some() {
+        "less -F -X"
+    } else {
+        "less -R -F -X"
+    };
     let (pager, required) = configured
         .map(|pager| (pager, true))
-        .unwrap_or_else(|| ("less -R -F -X".to_string(), false));
+        .unwrap_or_else(|| (default_pager.to_string(), false));
 
     match spawn_pager(&pager) {
         Ok(mut child) => {
@@ -653,7 +659,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[cfg(unix)]
     #[test]
     fn write_file_does_not_follow_a_preexisting_symlink() {

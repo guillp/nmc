@@ -33,11 +33,11 @@ pub struct Cli {
     pub no_progress: bool,
 
     /// Do not render clickable hyperlinks in the output
-    #[arg(short = 'L', long, global = true)]
+    #[arg(long, global = true)]
     pub no_links: bool,
 
     /// Do not page long output
-    #[arg(short = 'P', long, global = true)]
+    #[arg(long, global = true)]
     pub no_pager: bool,
 
     /// Ignore cached mod metadata and re-fetch it from the API
@@ -221,6 +221,9 @@ pub struct LockArgs {
     /// Do not download missing archives (conflict information will be incomplete)
     #[arg(short = 'n', long)]
     pub no_download: bool,
+    /// Only check whether the lock file matches the manifest; do not write it
+    #[arg(short = 'c', long)]
+    pub check: bool,
 }
 
 #[derive(Args, Debug)]

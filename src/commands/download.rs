@@ -4,7 +4,7 @@
 //! to fetch, so this command works without `nmc.toml`. Without a lock the
 //! manifest is resolved against the API instead.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
@@ -206,10 +206,17 @@ fn execute(
     Ok(())
 }
 
+/// The cache path of a file's current (file-ID-qualified) archive.
+fn current_archive(downloads_dir: &Path, mod_id: u64, file_id: u64, file_name: &str) -> Result<PathBuf> {
+    util::validate_file_name(file_name)?;
+    Ok(downloads_dir
+        .join(mod_id.to_string())
+        .join(cache_file_name(file_id, file_name)))
+}
+
 /// Whether a file's archive is already on disk (and not being re-downloaded).
 fn is_cached(downloads_dir: &Path, mod_id: u64, file: &ResolvedFile, force: bool) -> Result<bool> {
-    let dir = downloads_dir.join(mod_id.to_string());
-    let current = resolve::archive_path(&dir, file)?;
+    let current = current_archive(downloads_dir, mod_id, file.file_id, &file.file_name)?;
     Ok(!force && current.exists())
 }
 
@@ -219,10 +226,8 @@ fn is_cached(downloads_dir: &Path, mod_id: u64, file: &ResolvedFile, force: bool
 /// missing from the cache (or when `force` asks for a re-download).
 fn has_pending_work(lock: &LockFile, downloads_dir: &Path, force: bool) -> Result<bool> {
     for locked_mod in &lock.mods {
-        let dir = downloads_dir.join(locked_mod.id.to_string());
         for file in &locked_mod.files {
-            util::validate_file_name(&file.file_name)?;
-            let current = dir.join(cache_file_name(file.file_id, &file.file_name));
+            let current = current_archive(downloads_dir, locked_mod.id, file.file_id, &file.file_name)?;
             if force || !current.exists() {
                 return Ok(true);
             }

@@ -21,12 +21,14 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
     // 1. Move collections to their latest revision.
     let collections = project.manifest.collections.clone();
     let progress = Collecting::new("Checking collections", collections.len() as u64);
+    let mut changed = false;
     for collection in &collections {
         progress.tick(&collection.slug);
         let manifest = client
             .collection(&collection.slug)
             .with_context(|| format!("could not load collection `{}`", collection.slug))?;
         if manifest.revision != collection.revision {
+            changed = true;
             println!(
                 "Collection `{}`: revision {} -> {}",
                 crate::util::sanitize(&collection.slug),
@@ -51,6 +53,7 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
             .map(|locked| locked.files.iter().map(|file| file.file_id).collect())
             .unwrap_or_default();
         if !old_ids.is_empty() && old_ids != new_ids {
+            changed = true;
             println!(
                 "Mod {} ({}): files {} -> {}",
                 resolved_mod.id,
@@ -62,6 +65,9 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
     }
 
     if args.check {
+        if !changed {
+            println!("Everything is up to date.");
+        }
         return Ok(());
     }
 
