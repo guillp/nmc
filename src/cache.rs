@@ -19,7 +19,8 @@ pub fn metadata_path(archive: &Path) -> PathBuf {
     archive.with_file_name(name)
 }
 
-/// Record an identity established by a download or checksum-verified cache reuse.
+/// Record an identity established by a download, verified cache reuse, or explicit
+/// configuration.
 pub fn write(archive: &Path, expected_id: u64) -> Result<()> {
     if file_id(archive) == Some(expected_id) {
         return Ok(());
