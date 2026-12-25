@@ -1,0 +1,164 @@
+[project]
+name = "assessment"
+game = "stardewvalley"
+target = "mods"
+
+[[collections]]
+slug = "zbnrcj"
+revision = 5
+name = "Debug Tools"
+mod_order = [
+    4,
+    93,
+    5,
+    8505,
+    509,
+    7581,
+    5098,
+    3094,
+    541,
+    8329,
+    3900,
+    239,
+    533,
+    679,
+    1691,
+    12058,
+    2400,
+]
+
+[[mods]]
+id = 4
+name = "CJB Cheats Menu"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [92653]
+
+[[mods]]
+id = 93
+name = "CJB Item Spawner"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [92330]
+
+[[mods]]
+id = 5
+name = "CJB Show Item Sell Price"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [83121]
+
+[[mods]]
+id = 8505
+name = "Event Lookup"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [91865]
+
+[[mods]]
+id = 509
+name = "Experience Bars"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [83796]
+
+[[mods]]
+id = 7581
+name = "Experience Updates"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [35299]
+
+[[mods]]
+id = 5098
+name = "Generic Mod Config Menu (GMCM)"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [82653]
+
+[[mods]]
+id = 3094
+name = "Ladder Locator"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [93105]
+
+[[mods]]
+id = 541
+name = "Lookup Anything"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [103134]
+
+[[mods]]
+id = 8329
+name = "Mini Bars - Healthbars Mod"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [72041]
+
+[[mods]]
+id = 3900
+name = "Noclip Mode"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [103135]
+
+[[mods]]
+id = 239
+name = "NPC Map Locations"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [94446]
+
+[[mods]]
+id = 533
+name = "Skip Intro"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [103136]
+
+[[mods]]
+id = 679
+name = "Debug Mode"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [103131]
+
+[[mods]]
+id = 1691
+name = "Data Layers"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [103172]
+
+[[mods]]
+id = 12058
+name = "Quick Glance"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [79421]
+
+[[mods]]
+id = 2400
+name = "SMAPI - Stardew Modding API"
+collections = ["zbnrcj"]
+
+[mods.collection_files]
+zbnrcj = [94412]

@@ -6,9 +6,10 @@ use std::path::Path;
 use anyhow::{Result, bail};
 
 use crate::cli::RemoveArgs;
+use crate::manifest::ModEntry;
 use crate::project::Project;
 
-pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &RemoveArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
     let target = args.target.trim();
 
@@ -92,7 +93,7 @@ fn mod_file_ids(project: &Project, mod_id: u64) -> HashSet<u64> {
     let mut ids: HashSet<u64> = project
         .manifest
         .find_mod(mod_id)
-        .map(|entry| entry.effective_file_ids())
+        .map(ModEntry::effective_file_ids)
         .unwrap_or_default()
         .into_iter()
         .collect();
@@ -111,7 +112,7 @@ fn prune_file_options(project: &mut Project, removed: &HashSet<u64>) {
         .manifest
         .mods
         .iter()
-        .flat_map(|entry| entry.effective_file_ids())
+        .flat_map(ModEntry::effective_file_ids)
         .collect();
     if let Some(lock) = &project.lock {
         for locked in &lock.mods {
@@ -191,7 +192,7 @@ mod_order = [2]
         .unwrap();
 
         run(
-            RemoveArgs {
+            &RemoveArgs {
                 target: "abc".into(),
             },
             dir.path(),

@@ -49,7 +49,7 @@ fn parse_nxm(rest: &str) -> Result<Target> {
     let game = url.host_str().map(str::to_string);
     let segments: Vec<&str> = url
         .path_segments()
-        .map(|segments| segments.collect())
+        .map(Iterator::collect)
         .unwrap_or_default();
     if segments.first() == Some(&"mods") {
         let id = segments

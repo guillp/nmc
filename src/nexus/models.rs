@@ -1,4 +1,4 @@
-//! Serde models for the NexusMods v1 REST API responses, plus the internal
+//! Serde models for the `NexusMods` v1 REST API responses, plus the internal
 //! representation of a resolved collection.
 //!
 //! Fields are deliberately permissive (`Option` + `#[serde(default)]`) so that
@@ -97,7 +97,7 @@ impl ModFile {
     pub fn is_removed(&self) -> bool {
         matches!(
             self.category_name.as_deref(),
-            Some("REMOVED") | Some("DELETED") | Some("NONEXISTENT")
+            Some("REMOVED" | "DELETED" | "NONEXISTENT")
         )
     }
 
@@ -105,7 +105,7 @@ impl ModFile {
     pub fn is_historical(&self) -> bool {
         matches!(
             self.category_name.as_deref(),
-            Some("OLD_VERSION") | Some("ARCHIVED")
+            Some("OLD_VERSION" | "ARCHIVED")
         )
     }
 }

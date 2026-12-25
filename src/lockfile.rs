@@ -368,7 +368,7 @@ mod tests {
             size: None,
             blake3: None,
             archive: None,
-            options: Default::default(),
+            options: FileOptions::default(),
         });
         assert!(lock.validate().is_err());
 

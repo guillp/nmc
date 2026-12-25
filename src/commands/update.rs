@@ -9,7 +9,7 @@ use crate::commands::{add, lock, nexus_client_refreshed};
 use crate::progress::Collecting;
 use crate::project::Project;
 
-pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &UpdateArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
     if args.check {
         // The comparison below uses locked file IDs as its baseline.
@@ -37,7 +37,7 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
                 manifest.revision
             );
             let outcome =
-                add::sync_collection(&mut project, &manifest, collection.include_optional)?;
+                add::sync_collection(&mut project, &manifest, collection.include_optional);
             add::print_removed(&outcome.removed);
         }
     }
@@ -96,7 +96,7 @@ fn join_ids(ids: &[u64]) -> String {
     let shown = ids
         .iter()
         .take(MAX_SHOWN)
-        .map(|id| id.to_string())
+        .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(", ");
     if ids.len() > MAX_SHOWN {

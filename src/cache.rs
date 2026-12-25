@@ -1,4 +1,4 @@
-//! Metadata tying downloaded cache entries to their NexusMods file IDs.
+//! Metadata tying downloaded cache entries to their `NexusMods` file IDs.
 
 use std::path::{Path, PathBuf};
 

@@ -1,0 +1,340 @@
+{
+  "version": 1,
+  "generated_at": 1798216642,
+  "game": "stardewvalley",
+  "manifest_digest": "0e3fd42d01f7c35273fbdc60fa69c49dd3fdef9818f0ea9840f10dec1f2fee68",
+  "target": "mods",
+  "collections": [
+    {
+      "slug": "zbnrcj",
+      "revision": 5,
+      "name": "Debug Tools"
+    }
+  ],
+  "mods": [
+    {
+      "id": 4,
+      "name": "CJB Cheats Menu",
+      "version": "1.42.0",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 92653,
+          "name": "CJB Cheats Menu 1.36.2",
+          "file_name": "CJB Cheats Menu 1.36.2-4-1-36-2-1713222222.zip",
+          "version": "1.36.2",
+          "category": "OLD_VERSION",
+          "size": 169798,
+          "archive": ".nmc/downloads/4/92653-CJB Cheats Menu 1.36.2-4-1-36-2-1713222222.zip"
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "name": "CJB Item Spawner",
+      "version": "2.5.6",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 92330,
+          "name": "CJB Item Spawner 2.4.1",
+          "file_name": "CJB Item Spawner 2.4.1-93-2-4-1-1713138133.zip",
+          "version": "2.4.1",
+          "category": "OLD_VERSION",
+          "size": 70103,
+          "archive": ".nmc/downloads/93/92330-CJB Item Spawner 2.4.1-93-2-4-1-1713138133.zip"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "CJB Show Item Sell Price",
+      "version": "1.11.0",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 83121,
+          "name": "CJB Show Item Sell Price 1.9.18",
+          "file_name": "CJB Show Item Sell Price 1.9.18-5-1-9-18-1710916672.zip",
+          "version": "1.9.18",
+          "category": "OLD_VERSION",
+          "size": 29885,
+          "archive": ".nmc/downloads/5/83121-CJB Show Item Sell Price 1.9.18-5-1-9-18-1710916672.zip"
+        }
+      ]
+    },
+    {
+      "id": 8505,
+      "name": "Event Lookup",
+      "version": "0.2.8",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 91865,
+          "name": "Event Lookup 0.2.9",
+          "file_name": "Event Lookup 0.2.9-8505-0-2-9-1713021755.zip",
+          "version": "0.2.9",
+          "category": "MAIN",
+          "size": 71356,
+          "archive": ".nmc/downloads/8505/91865-Event Lookup 0.2.9-8505-0-2-9-1713021755.zip"
+        }
+      ]
+    },
+    {
+      "id": 509,
+      "name": "Experience Bars",
+      "version": "1.4.6",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 83796,
+          "name": "Experience Bars 1.4.5",
+          "file_name": "Experience Bars 1.4.5-509-1-4-5-1711044927.zip",
+          "version": "1.4.5",
+          "category": "OLD_VERSION",
+          "size": 74307,
+          "archive": ".nmc/downloads/509/83796-Experience Bars 1.4.5-509-1-4-5-1711044927.zip"
+        }
+      ]
+    },
+    {
+      "id": 7581,
+      "name": "Experience Updates",
+      "version": "1.0.1",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 35299,
+          "name": "Experience Updates",
+          "file_name": "Experience Updates-7581-1-0-1-1610316904.zip",
+          "version": "1.0.1",
+          "category": "MAIN",
+          "size": 11086,
+          "archive": ".nmc/downloads/7581/35299-Experience Updates-7581-1-0-1-1610316904.zip"
+        }
+      ]
+    },
+    {
+      "id": 5098,
+      "name": "Generic Mod Config Menu (GMCM)",
+      "version": "1.16.0",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 82653,
+          "name": "Generic Mod Config 1.12.0",
+          "file_name": "Generic Mod Config 1.12.0-5098-1-12-0-1710863869.zip",
+          "version": "1.12.0",
+          "category": "OLD_VERSION",
+          "size": 107891,
+          "archive": ".nmc/downloads/5098/82653-Generic Mod Config 1.12.0-5098-1-12-0-1710863869.zip"
+        }
+      ]
+    },
+    {
+      "id": 3094,
+      "name": "Ladder Locator",
+      "version": "1.5.2",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 93105,
+          "name": "Ladder Locator",
+          "file_name": "Ladder Locator-3094-1-5-1-1713372609.zip",
+          "version": "1.5.1",
+          "category": "OLD_VERSION",
+          "size": 29761,
+          "archive": ".nmc/downloads/3094/93105-Ladder Locator-3094-1-5-1-1713372609.zip"
+        }
+      ]
+    },
+    {
+      "id": 541,
+      "name": "Lookup Anything",
+      "version": "1.55.0",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 103134,
+          "name": "Lookup Anything 1.44.1",
+          "file_name": "Lookup Anything 1.44.1-541-1-44-1-1717880681.zip",
+          "version": "1.44.1",
+          "category": "OLD_VERSION",
+          "size": 466410,
+          "archive": ".nmc/downloads/541/103134-Lookup Anything 1.44.1-541-1-44-1-1717880681.zip"
+        }
+      ]
+    },
+    {
+      "id": 8329,
+      "name": "Mini Bars - Healthbars Mod",
+      "version": "1.0.5",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 72041,
+          "name": "Mini Bars 1.0.4",
+          "file_name": "Mini Bars 1.0.4-8329-1-0-4-1686349375.zip",
+          "version": "1.0.4",
+          "category": "OLD_VERSION",
+          "size": 101985,
+          "archive": ".nmc/downloads/8329/72041-Mini Bars 1.0.4-8329-1-0-4-1686349375.zip"
+        }
+      ]
+    },
+    {
+      "id": 3900,
+      "name": "Noclip Mode",
+      "version": "1.3.20",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 103135,
+          "name": "Noclip Mode 1.3.13",
+          "file_name": "Noclip Mode 1.3.13-3900-1-3-13-1717880788.zip",
+          "version": "1.3.13",
+          "category": "OLD_VERSION",
+          "size": 78582,
+          "archive": ".nmc/downloads/3900/103135-Noclip Mode 1.3.13-3900-1-3-13-1717880788.zip"
+        }
+      ]
+    },
+    {
+      "id": 239,
+      "name": "NPC Map Locations",
+      "version": "3.5.2",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 94446,
+          "name": "NPC Map Locations 3.1.0",
+          "file_name": "NPC Map Locations 3.1.0-239-3-1-0-1713759249.zip",
+          "version": "3.1.0",
+          "category": "OLD_VERSION",
+          "size": 81141,
+          "archive": ".nmc/downloads/239/94446-NPC Map Locations 3.1.0-239-3-1-0-1713759249.zip"
+        }
+      ]
+    },
+    {
+      "id": 533,
+      "name": "Skip Intro",
+      "version": "1.9.25",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 103136,
+          "name": "Skip Intro 1.9.19",
+          "file_name": "Skip Intro 1.9.19-533-1-9-19-1717880870.zip",
+          "version": "1.9.19",
+          "category": "OLD_VERSION",
+          "size": 75385,
+          "archive": ".nmc/downloads/533/103136-Skip Intro 1.9.19-533-1-9-19-1717880870.zip"
+        }
+      ]
+    },
+    {
+      "id": 679,
+      "name": "Debug Mode",
+      "version": "1.17.4",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 103131,
+          "name": "Debug Mode 1.13.15",
+          "file_name": "Debug Mode 1.13.15-679-1-13-15-1717880314.zip",
+          "version": "1.13.15",
+          "category": "OLD_VERSION",
+          "size": 85137,
+          "archive": ".nmc/downloads/679/103131-Debug Mode 1.13.15-679-1-13-15-1717880314.zip"
+        }
+      ]
+    },
+    {
+      "id": 1691,
+      "name": "Data Layers",
+      "version": "1.23.0",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 103172,
+          "name": "Data Layers 1.17.1",
+          "file_name": "Data Layers 1.17.1-1691-1-17-1-1717916501.zip",
+          "version": "1.17.1",
+          "category": "OLD_VERSION",
+          "size": 145961,
+          "archive": ".nmc/downloads/1691/103172-Data Layers 1.17.1-1691-1-17-1-1717916501.zip"
+        }
+      ]
+    },
+    {
+      "id": 12058,
+      "name": "Quick Glance",
+      "version": "1.0.9",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 79421,
+          "name": "Quick Glance",
+          "file_name": "Quick Glance-12058-1-0-7-1702378603.zip",
+          "version": "1.0.7",
+          "category": "OLD_VERSION",
+          "size": 10480,
+          "archive": ".nmc/downloads/12058/79421-Quick Glance-12058-1-0-7-1702378603.zip"
+        }
+      ]
+    },
+    {
+      "id": 2400,
+      "name": "SMAPI - Stardew Modding API",
+      "version": "4.5.2",
+      "collections": [
+        "zbnrcj"
+      ],
+      "files": [
+        {
+          "file_id": 94412,
+          "name": "SMAPI 4.0.8",
+          "file_name": "SMAPI 4.0.8-2400-4-0-8-1713751744.zip",
+          "version": "4.0.8",
+          "category": "OLD_VERSION",
+          "size": 41258412,
+          "archive": ".nmc/downloads/2400/94412-SMAPI 4.0.8-2400-4-0-8-1713751744.zip"
+        }
+      ]
+    }
+  ],
+  "conflicts": []
+}

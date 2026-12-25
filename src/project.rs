@@ -146,7 +146,7 @@ impl Project {
         }
     }
 
-    pub fn save_manifest(&mut self) -> Result<()> {
+    pub fn save_manifest(&self) -> Result<()> {
         // Keep the previous lock for checksum history. Its older digest makes
         // lock-driven commands reject it if this manifest write succeeds.
         let text = toml::to_string_pretty(&self.manifest)?;
@@ -264,7 +264,7 @@ mod tests {
         .unwrap();
     }
 
-    fn lock_with_digest(digest: String) -> LockFile {
+    fn lock_with_digest(digest: &str) -> LockFile {
         serde_json::from_value(serde_json::json!({
             "version": crate::lockfile::LOCK_VERSION,
             "generated_at": 0,
@@ -280,7 +280,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut manifest: Manifest =
             toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
-        let lock = lock_with_digest(manifest.digest().unwrap());
+        let lock = lock_with_digest(&manifest.digest().unwrap());
         let mut project = Project {
             root: dir.path().to_path_buf(),
             manifest: manifest.clone(),
@@ -306,8 +306,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let manifest: Manifest =
             toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
-        let lock = lock_with_digest(manifest.digest().unwrap());
-        let mut project = Project {
+        let lock = lock_with_digest(&manifest.digest().unwrap());
+        let project = Project {
             root: dir.path().to_path_buf(),
             manifest,
             lock: Some(lock.clone()),

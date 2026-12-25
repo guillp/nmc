@@ -26,7 +26,7 @@ use crate::config::Config;
 use crate::nexus::NexusClient;
 
 /// How long cached mod metadata stays fresh.
-const MOD_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
+const MOD_CACHE_TTL: Duration = Duration::from_hours(1);
 
 static REFRESH: AtomicBool = AtomicBool::new(false);
 
@@ -39,23 +39,23 @@ pub fn run(cli: Cli) -> Result<()> {
     let project = cli.project;
     match cli.command {
         Command::Init(args) => init::run(args, &project),
-        Command::Add(args) => add::run(args, &project),
-        Command::Remove(args) => remove::run(args, &project),
+        Command::Add(args) => add::run(&args, &project),
+        Command::Remove(args) => remove::run(&args, &project),
         Command::Reset => reset::run(&project),
-        Command::Clean(args) => clean::run(args, &project),
-        Command::Show(args) => show::run(args, &project),
+        Command::Clean(args) => clean::run(&args, &project),
+        Command::Show(args) => show::run(&args, &project),
         Command::Files(args) => files::run(args, &project),
-        Command::Order(args) => order::run(args, &project),
-        Command::Update(args) => update::run(args, &project),
-        Command::Download(args) => download::run(args, &project),
-        Command::Lock(args) => lock::run(args, &project),
-        Command::Extract(args) => extract::run(args, &project),
+        Command::Order(args) => order::run(&args, &project),
+        Command::Update(args) => update::run(&args, &project),
+        Command::Download(args) => download::run(&args, &project),
+        Command::Lock(args) => lock::run(&args, &project),
+        Command::Extract(args) => extract::run(&args, &project),
         Command::Config(args) => config_cmd::run(args),
         Command::Completions(args) => completions::run(args.shell),
     }
 }
 
-/// Build a NexusMods client from the configured API key and session cookie
+/// Build a `NexusMods` client from the configured API key and session cookie
 /// (both optional), with the on-disk metadata cache enabled.
 pub fn nexus_client() -> Result<NexusClient> {
     build_client(REFRESH.load(Ordering::Relaxed))

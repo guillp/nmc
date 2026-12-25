@@ -72,6 +72,41 @@ Push a tag like `v0.2.0` to build binaries for all targets, publish a GitHub rel
 and (for non-prerelease tags) publish the crate to crates.io.
 Tags containing `-` (e.g. `v0.2.0-rc.1`) produce prereleases and skip crates.io.
 
+## Development
+
+Run the local checks with:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets
+cargo test --locked --all-targets
+```
+
+[`Cargo.toml`](Cargo.toml) forbids unsafe code and denies Rust warnings, standard and pedantic
+Clippy lints, and Cargo lints. Targeted allowances cover intentional design and framework
+requirements. Duplicate transitive crate versions are allowed.
+
+### Nexus Collection Integration Test and Benchmark
+
+The `nexus_collection` integration test replays a recorded snapshot of
+[Debug Tools](https://www.nexusmods.com/games/stardewvalley/collections/zbnrcj), a 17-mod Stardew
+Valley collection with pinned files from 2021 through June 2024.
+It uses synthetic archives capped at 1 MiB each, so it needs no Nexus credentials, network access,
+or mod content.
+
+```sh
+cargo test --locked --test nexus_collection
+cargo test --locked --release --test nexus_collection benchmark_locked_collection_workflow -- --ignored --nocapture
+```
+
+The second command runs five local benchmark iterations and reports cached-download,
+conflict-listing, extraction, and total times.
+Fixture creation is excluded from timings;
+results are informational and are not a CI performance gate.
+See [the fixture notes](tests/fixtures/zbnrcj/README.md) for recording and refresh details.
+The release workflow appends each version to [PERFORMANCE.md](PERFORMANCE.md).
+It attaches the accumulated history to each release.
+
 ## Configure
 
 An API key is optional.
