@@ -4,6 +4,7 @@ extend-enable = [
   "MD060",
   "MD063",
   "MD070",
+  "MD077",
   "MD082",
   "MD083",
   "MD084",
@@ -38,6 +39,9 @@ style = "aligned"
 enabled = true
 key-order = ["title", "icon", "hide"]
 required-keys = []
+
+[MD077]
+style = "aligned"
 
 [MD082]
 allow-parent-headings = true

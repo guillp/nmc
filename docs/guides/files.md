@@ -99,7 +99,7 @@ Extraction preflights every archive and checksum before touching the target.
 It then works in a sibling staging directory:
 
 - Without `--clean`, existing target contents are copied into staging and preserved
-  unless a later mod overwrites the same path.
+    unless a later mod overwrites the same path.
 - With `--clean`, the existing target is replaced.
 - A failed extraction leaves the original target untouched.
 - Unsafe absolute paths and `..` entries are rejected.
