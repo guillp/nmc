@@ -10,7 +10,7 @@ use crate::archive;
 use crate::cache as cache_metadata;
 use crate::cli::{FilesArgs, FilesCommand, FilesConfigArgs};
 use crate::lockfile::{Conflict, cache_file_name};
-use crate::manifest::FileOptions;
+use crate::manifest::{FileOptions, ModEntry};
 use crate::nexus::url;
 use crate::project::Project;
 use crate::util;
@@ -281,12 +281,11 @@ impl TreeNode {
         let Some((head, rest)) = parts.split_first() else {
             return;
         };
-        let index = match self.children.iter().position(|(name, _)| name == head) {
-            Some(index) => index,
-            None => {
-                self.children.push((head.to_string(), TreeNode::default()));
-                self.children.len() - 1
-            }
+        let index = if let Some(index) = self.children.iter().position(|(name, _)| name == head) {
+            index
+        } else {
+            self.children.push((head.to_string(), TreeNode::default()));
+            self.children.len() - 1
         };
         self.children[index].1.insert(rest);
     }
@@ -422,7 +421,7 @@ fn validate_file_identities(
         let ids = project
             .manifest
             .find_mod(mod_id)
-            .map(|entry| entry.effective_file_ids())
+            .map(ModEntry::effective_file_ids)
             .unwrap_or_default();
         (ids.len() == 1).then(|| ids[0])
     };
@@ -462,7 +461,7 @@ fn target_file_id(
     let file_ids = project
         .manifest
         .find_mod(mod_id)
-        .map(|entry| entry.effective_file_ids())
+        .map(ModEntry::effective_file_ids)
         .unwrap_or_default();
     match file_ids.as_slice() {
         [only] => return Ok(*only),
@@ -511,42 +510,40 @@ fn validate_strip_levels(entries: &[String], levels: u32) -> Result<()> {
 fn archives_for(project: &Project, mod_id: u64) -> Vec<(u64, PathBuf)> {
     let dir = project.downloads_dir().join(mod_id.to_string());
 
-    let mut paths: Vec<(u64, PathBuf)> =
-        match project.lock.as_ref().and_then(|lock| lock.find_mod(mod_id)) {
-            Some(locked) => locked
-                .files
-                .iter()
-                .map(|file| {
-                    let path = match &file.archive {
-                        Some(archive) => project.root.join(archive),
-                        None => dir.join(cache_file_name(file.file_id, &file.file_name)),
-                    };
-                    (file.file_id, path)
+    let locked = project.lock.as_ref().and_then(|lock| lock.find_mod(mod_id));
+    let mut paths: Vec<(u64, PathBuf)> = if let Some(locked) = locked {
+        locked
+            .files
+            .iter()
+            .map(|file| {
+                let path = match &file.archive {
+                    Some(archive) => project.root.join(archive),
+                    None => dir.join(cache_file_name(file.file_id, &file.file_name)),
+                };
+                (file.file_id, path)
+            })
+            .collect()
+    } else {
+        // Without a lock, attach the manifest's file id when the mod has
+        // exactly one pinned file, so per-file options still apply.
+        let file_id = project
+            .manifest
+            .find_mod(mod_id)
+            .map(ModEntry::effective_file_ids)
+            .filter(|ids| ids.len() == 1)
+            .map_or(0, |ids| ids[0]);
+        match std::fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .flatten()
+                .map(|entry| {
+                    let path = entry.path();
+                    let file_id = cache_metadata::file_id(&path).unwrap_or(file_id);
+                    (file_id, path)
                 })
                 .collect(),
-            None => {
-                // Without a lock, attach the manifest's file id when the mod has
-                // exactly one pinned file, so per-file options still apply.
-                let file_id = project
-                    .manifest
-                    .find_mod(mod_id)
-                    .map(|entry| entry.effective_file_ids())
-                    .filter(|ids| ids.len() == 1)
-                    .map(|ids| ids[0])
-                    .unwrap_or(0);
-                match std::fs::read_dir(&dir) {
-                    Ok(entries) => entries
-                        .flatten()
-                        .map(|entry| {
-                            let path = entry.path();
-                            let file_id = cache_metadata::file_id(&path).unwrap_or(file_id);
-                            (file_id, path)
-                        })
-                        .collect(),
-                    Err(_) => Vec::new(),
-                }
-            }
-        };
+            Err(_) => Vec::new(),
+        }
+    };
 
     paths.retain(|(_, path)| {
         std::fs::symlink_metadata(path)
@@ -616,7 +613,7 @@ mod tests {
         // The non-archive is ignored; the .zip is kept.
         assert_eq!(archives.len(), 1);
         assert!(archives[0].1.ends_with("a.zip"));
-        assert!(archives_for(&project, 999).is_empty());
+        assert_eq!(archives_for(&project, 999), [] as [(u64, PathBuf); 0]);
     }
 
     #[cfg(unix)]
@@ -640,7 +637,7 @@ mod tests {
         symlink(&outside, downloads.join("42-mod.zip")).unwrap();
 
         let project = empty_project(dir.path().to_path_buf());
-        assert!(archives_for(&project, 125).is_empty());
+        assert_eq!(archives_for(&project, 125), [] as [(u64, PathBuf); 0]);
     }
 
     #[test]

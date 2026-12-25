@@ -16,7 +16,7 @@ use crate::resolve::{self, ResolvedFile, ResolvedMod};
 use crate::util;
 use crate::{archive, conflict};
 
-pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &LockArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
     let client = nexus_client()?;
     let resolved = resolve_all(&project, &client)?;
@@ -65,6 +65,7 @@ pub fn resolve_all(project: &Project, client: &NexusClient) -> Result<Vec<Resolv
 /// When `download` is true, missing archives are fetched so their checksums and
 /// contents (for conflict detection) can be recorded. Downloading and hashing
 /// run as two sequential phases, each with its own progress view.
+#[allow(clippy::too_many_lines)]
 pub fn build_lock(
     project: &Project,
     client: &NexusClient,
@@ -188,7 +189,7 @@ pub fn build_lock(
         if let Some(old_lock) = old_lock
             && old_lock.same_resolution(&new_lock)
         {
-            new_lock.conflicts = old_lock.conflicts.clone();
+            new_lock.conflicts.clone_from(&old_lock.conflicts);
         }
         util::print_warning(
             "conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts",
@@ -200,9 +201,7 @@ pub fn build_lock(
 
 /// The on-disk size of an archive, falling back to the size the API reported.
 fn archive_size(path: &Path, file: &ResolvedFile) -> u64 {
-    std::fs::metadata(path)
-        .map(|meta| meta.len())
-        .unwrap_or_else(|_| file.size.unwrap_or(0))
+    std::fs::metadata(path).map_or_else(|_| file.size.unwrap_or(0), |meta| meta.len())
 }
 
 /// Download every archive that is missing from the cache, showing progress.

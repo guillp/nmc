@@ -264,7 +264,7 @@ mod tests {
         .unwrap();
     }
 
-    fn lock_with_digest(digest: String) -> LockFile {
+    fn lock_with_digest(digest: &str) -> LockFile {
         serde_json::from_value(serde_json::json!({
             "version": crate::lockfile::LOCK_VERSION,
             "generated_at": 0,
@@ -280,7 +280,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut manifest: Manifest =
             toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
-        let lock = lock_with_digest(manifest.digest().unwrap());
+        let lock = lock_with_digest(&manifest.digest().unwrap());
         let mut project = Project {
             root: dir.path().to_path_buf(),
             manifest: manifest.clone(),
@@ -306,7 +306,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let manifest: Manifest =
             toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
-        let lock = lock_with_digest(manifest.digest().unwrap());
+        let lock = lock_with_digest(&manifest.digest().unwrap());
         let project = Project {
             root: dir.path().to_path_buf(),
             manifest,

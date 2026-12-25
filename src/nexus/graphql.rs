@@ -1,4 +1,4 @@
-//! GraphQL models and queries for the NexusMods v2 GraphQL API.
+//! GraphQL models and queries for the `NexusMods` v2 GraphQL API.
 //!
 //! The GraphQL API (`https://api.nexusmods.com/v2/graphql`) exposes data the
 //! legacy v1 REST API does not, notably collections. It is queried over POST
@@ -104,6 +104,7 @@ pub struct ModData {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_field_names)]
 pub struct Mod {
     pub mod_id: i64,
     pub name: String,

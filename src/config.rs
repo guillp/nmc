@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::util;
 
-/// Environment variable holding the NexusMods session cookie(s).
+/// Environment variable holding the `NexusMods` session cookie(s).
 pub const COOKIES_ENV: &str = "NEXUSMODS_COOKIES";
-/// Environment variables holding the NexusMods API key.
+/// Environment variables holding the `NexusMods` API key.
 pub const API_KEY_ENVS: [&str; 2] = ["NMC_API_KEY", "NEXUS_API_KEY"];
 
 #[derive(Debug, Default, Serialize, Deserialize)]

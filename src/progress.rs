@@ -255,9 +255,7 @@ fn truncate(label: &str) -> String {
 /// Label for a hashing progress tick: the mod, the archive being hashed and its
 /// size, so a long hashing phase names what it is currently working on.
 pub fn hashing_label(mod_name: &str, file_name: &str, size: Option<u64>) -> String {
-    let size = size
-        .map(crate::util::human_size)
-        .unwrap_or_else(|| "unknown size".to_string());
+    let size = size.map_or_else(|| "unknown size".to_string(), crate::util::human_size);
     format!("{mod_name} · {file_name} · {size}")
 }
 

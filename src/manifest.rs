@@ -13,10 +13,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_false(value: &bool) -> bool {
     !*value
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
@@ -62,7 +64,7 @@ impl FileOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectInfo {
     pub name: String,
-    /// NexusMods game domain, e.g. `baldursgate3`.
+    /// `NexusMods` game domain, e.g. `baldursgate3`.
     pub game: String,
     /// Directory archives are extracted into (relative to the project root
     /// unless absolute). Defaults to `mods`.
@@ -405,7 +407,7 @@ ignore = ["path/*"]
         // Unknown file ids fall back to defaults.
         assert_eq!(manifest.file_options(999).strip_levels, 0);
         assert!(manifest.file_options(999).add_level.is_none());
-        assert!(manifest.file_options(999).ignore.is_empty());
+        assert_eq!(manifest.file_options(999).ignore, [] as [String; 0]);
     }
 
     #[test]

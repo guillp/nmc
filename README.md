@@ -63,9 +63,9 @@ cargo clippy --locked --all-targets
 cargo test --locked --all-targets
 ```
 
-[`Cargo.toml`](Cargo.toml) denies Rust warnings and standard Clippy lints, forbids unsafe code,
-and enables stricter Cargo, cast safety, and readability rules.
-Duplicate transitive crate versions are allowed.
+[`Cargo.toml`](Cargo.toml) forbids unsafe code and denies Rust warnings, standard and pedantic
+Clippy lints, and Cargo lints. Targeted allowances cover intentional design and framework
+requirements. Duplicate transitive crate versions are allowed.
 
 ## Configure
 

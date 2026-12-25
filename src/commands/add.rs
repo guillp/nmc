@@ -12,7 +12,7 @@ use crate::nexus::models::{CollectionManifest, ModFile};
 use crate::nexus::url::{self, Target};
 use crate::project::Project;
 
-pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &AddArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
     let project_game = project.manifest.project.game.clone();
     let target = url::parse(&args.target)?;
@@ -95,7 +95,7 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                     .is_some_and(|collection| collection.include_optional);
             let existing_mods: HashSet<u64> =
                 project.manifest.mods.iter().map(|entry| entry.id).collect();
-            let outcome = sync_collection(&mut project, &manifest, include_optional)?;
+            let outcome = sync_collection(&mut project, &manifest, include_optional);
             let added = project
                 .manifest
                 .mods
@@ -256,11 +256,12 @@ pub fn reorder_collection_mods(mods: &mut Vec<ModEntry>, ordered_ids: &[u64]) {
 /// Sync a resolved collection into the manifest, returning what it contributes
 /// and which mods it dropped. Mods the user removed (`excluded_mods`) are not
 /// re-added.
+#[allow(clippy::too_many_lines)]
 pub fn sync_collection(
     project: &mut Project,
     manifest: &CollectionManifest,
     include_optional: bool,
-) -> Result<SyncOutcome> {
+) -> SyncOutcome {
     let slug = manifest.slug.as_str();
     crate::vlog!(
         "syncing collection `{slug}` revision {} ({} mods)",
@@ -278,7 +279,7 @@ pub fn sync_collection(
             existing.revision = manifest.revision;
             existing.include_optional = include_optional;
             if manifest.name.is_some() {
-                existing.name = manifest.name.clone();
+                existing.name.clone_from(&manifest.name);
             }
         }
         None => project.manifest.collections.push(CollectionRef {
@@ -297,26 +298,23 @@ pub fn sync_collection(
         if entry.optional && !include_optional {
             continue;
         }
-        match wanted_index.get(&entry.mod_id) {
-            Some(&index) => {
-                let (_, name, file_ids) = &mut wanted[index];
-                if name.is_none() {
-                    *name = entry.name.clone();
-                }
-                if let Some(file_id) = entry.file_id
-                    && !file_ids.contains(&file_id)
-                {
-                    file_ids.push(file_id);
-                }
+        if let Some(&index) = wanted_index.get(&entry.mod_id) {
+            let (_, name, file_ids) = &mut wanted[index];
+            if name.is_none() {
+                name.clone_from(&entry.name);
             }
-            None => {
-                wanted_index.insert(entry.mod_id, wanted.len());
-                wanted.push((
-                    entry.mod_id,
-                    entry.name.clone(),
-                    entry.file_id.into_iter().collect(),
-                ));
+            if let Some(file_id) = entry.file_id
+                && !file_ids.contains(&file_id)
+            {
+                file_ids.push(file_id);
             }
+        } else {
+            wanted_index.insert(entry.mod_id, wanted.len());
+            wanted.push((
+                entry.mod_id,
+                entry.name.clone(),
+                entry.file_id.into_iter().collect(),
+            ));
         }
     }
 
@@ -338,7 +336,7 @@ pub fn sync_collection(
                     .insert(slug.to_string(), file_ids.clone());
             }
             if existing.name.is_none() {
-                existing.name = name.clone();
+                existing.name.clone_from(name);
             }
         } else {
             let mut collection_files = BTreeMap::new();
@@ -368,7 +366,7 @@ pub fn sync_collection(
         .iter_mut()
         .find(|collection| collection.slug == slug)
     {
-        collection.mod_order = wanted_ids.clone();
+        collection.mod_order.clone_from(&wanted_ids);
     }
     // Mods that only came from this collection and are no longer in it.
     let removed: Vec<(u64, Option<String>)> = project
@@ -421,10 +419,10 @@ pub fn sync_collection(
         .collect();
     distinct.sort_unstable();
     distinct.dedup();
-    Ok(SyncOutcome {
+    SyncOutcome {
         mods: distinct.len(),
         removed,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -441,7 +439,7 @@ mod tests {
             version: None,
             direct,
             ordered: false,
-            collections: collections.iter().map(|c| c.to_string()).collect(),
+            collections: collections.iter().map(ToString::to_string).collect(),
             file_ids: vec![],
             collection_files: BTreeMap::new(),
         }
@@ -510,7 +508,7 @@ mod tests {
     #[test]
     fn sync_reports_mods_that_left_the_collection() {
         let mut project = project();
-        let outcome = sync_collection(&mut project, &collection(&[(1, "Keep")]), false).unwrap();
+        let outcome = sync_collection(&mut project, &collection(&[(1, "Keep")]), false);
 
         assert_eq!(outcome.mods, 1);
         assert_eq!(outcome.removed, vec![(2, Some("Gone".to_string()))]);
@@ -518,7 +516,10 @@ mod tests {
         let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
         assert_eq!(ids, vec![1, 3, 4, 5]);
         // The direct mod survives but loses the collection membership.
-        assert!(project.manifest.find_mod(3).unwrap().collections.is_empty());
+        assert_eq!(
+            project.manifest.find_mod(3).unwrap().collections,
+            [] as [String; 0]
+        );
         // A mod another collection still includes survives, keeping that
         // membership and dropping only this collection's.
         assert_eq!(
@@ -543,7 +544,7 @@ mod tests {
         }
 
         // The new `abc` revision no longer includes mod 5.
-        let outcome = sync_collection(&mut project, &collection(&[(1, "Keep")]), false).unwrap();
+        let outcome = sync_collection(&mut project, &collection(&[(1, "Keep")]), false);
 
         let entry = project.manifest.find_mod(5).unwrap();
         assert_eq!(entry.collections, vec!["other"]);
@@ -582,7 +583,7 @@ mod tests {
                 file_name: None,
             }],
         };
-        sync_collection(&mut project, &manifest, false).unwrap();
+        sync_collection(&mut project, &manifest, false);
 
         let entry = project.manifest.find_mod(1).unwrap();
         assert_eq!(entry.collection_files.get("abc"), Some(&vec![11]));
@@ -598,8 +599,7 @@ mod tests {
             &mut project,
             &collection(&[(5, "Shared"), (1, "Keep"), (3, "Direct")]),
             false,
-        )
-        .unwrap();
+        );
 
         assert_eq!(outcome.mods, 3);
         let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
@@ -623,8 +623,7 @@ mod tests {
                 (3, "Direct"),
             ]),
             false,
-        )
-        .unwrap();
+        );
 
         assert_eq!(outcome.mods, 5);
         let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
@@ -648,8 +647,7 @@ mod tests {
             &mut project,
             &collection(&[(5, "Shared"), (1, "Keep")]),
             false,
-        )
-        .unwrap();
+        );
 
         let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
         assert_eq!(ids, vec![4, 5, 1]);
@@ -662,8 +660,7 @@ mod tests {
             &mut project,
             &collection(&[(5, "Shared"), (1, "Keep"), (3, "Direct")]),
             false,
-        )
-        .unwrap();
+        );
 
         let collection = project.manifest.find_collection("abc").unwrap();
         assert_eq!(collection.mod_order, vec![5, 1, 3]);
@@ -680,8 +677,7 @@ mod tests {
             &mut project,
             &collection(&[(5, "Shared"), (1, "Keep")]),
             false,
-        )
-        .unwrap();
+        );
 
         let ids: Vec<u64> = project.manifest.mods.iter().map(|m| m.id).collect();
         assert_eq!(ids, vec![1, 3, 4, 5]);
@@ -699,8 +695,7 @@ mod tests {
             &mut project,
             &collection(&[(1, "Keep"), (2, "Gone")]),
             false,
-        )
-        .unwrap();
+        );
 
         assert_eq!(outcome.mods, 1);
         assert!(project.manifest.find_mod(2).is_none());
@@ -721,7 +716,7 @@ mod tests {
             file_name: None,
         });
 
-        sync_collection(&mut project, &manifest, true).unwrap();
+        sync_collection(&mut project, &manifest, true);
 
         assert!(
             project
@@ -738,7 +733,7 @@ mod tests {
             .find_collection("abc")
             .unwrap()
             .include_optional;
-        sync_collection(&mut project, &manifest, include_optional).unwrap();
+        sync_collection(&mut project, &manifest, include_optional);
         assert!(project.manifest.find_mod(9).is_some());
     }
 }

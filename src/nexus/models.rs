@@ -1,4 +1,4 @@
-//! Serde models for the NexusMods v1 REST API responses, plus the internal
+//! Serde models for the `NexusMods` v1 REST API responses, plus the internal
 //! representation of a resolved collection.
 //!
 //! Fields are deliberately permissive (`Option` + `#[serde(default)]`) so that

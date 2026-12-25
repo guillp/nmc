@@ -17,7 +17,7 @@ use crate::project::{LockedProject, Project};
 use crate::resolve::{self, ResolvedFile};
 use crate::util;
 
-pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &DownloadArgs, project_path: &Path) -> Result<()> {
     // Prefer the lock file: it is all that is needed to download, so a checkout
     // that ships only `nmc.lock` works.
     if let Some(mut locked) = LockedProject::try_load_at(project_path)? {
@@ -33,7 +33,7 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
         let targets = collect_from_lock(&locked.lock);
         let force = args.force;
         execute(
-            &args,
+            args,
             &client,
             &locked.lock.game,
             &locked.root,
@@ -56,16 +56,9 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     if !project.manifest.mods.is_empty() {
         client.ensure_can_download()?;
     }
-    let targets = collect_from_manifest(&project, &client, &game)?;
+    let targets = collect_from_manifest(&project, &client, &game);
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
-    execute(
-        &args,
-        &client,
-        &game,
-        &project.root,
-        &downloads_dir,
-        targets,
-    )?;
+    execute(args, &client, &game, &project.root, &downloads_dir, targets)?;
     println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
     Ok(())
 }
@@ -193,7 +186,7 @@ fn execute(
         if details {
             let size = file
                 .size
-                .unwrap_or_else(|| std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0));
+                .unwrap_or_else(|| std::fs::metadata(&path).map_or(0, |meta| meta.len()));
             println!(
                 "  {} ({})",
                 util::sanitize(&file.file_name),
@@ -296,8 +289,8 @@ fn collect_from_lock(lock: &LockFile) -> Targets {
 /// Resolve the manifest into a download batch.
 ///
 /// Mods that fail to resolve (for example because they were deleted from
-/// NexusMods) are skipped rather than aborting the whole batch.
-fn collect_from_manifest(project: &Project, client: &NexusClient, game: &str) -> Result<Targets> {
+/// `NexusMods`) are skipped rather than aborting the whole batch.
+fn collect_from_manifest(project: &Project, client: &NexusClient, game: &str) -> Targets {
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let progress = Collecting::new("Resolving mods", project.manifest.mods.len() as u64);
@@ -329,7 +322,7 @@ fn collect_from_manifest(project: &Project, client: &NexusClient, game: &str) ->
             }),
         }
     }
-    Ok(Targets { files, skipped })
+    Targets { files, skipped }
 }
 
 #[cfg(test)]

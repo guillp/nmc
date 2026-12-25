@@ -540,6 +540,7 @@ fn nested_manifest_does_not_use_an_ancestor_lock() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn unpinned_configuration_requires_trustworthy_file_identity() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

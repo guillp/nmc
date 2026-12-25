@@ -47,7 +47,7 @@ pub fn hash_file_with(path: &Path, mut on_bytes: impl FnMut(u64)) -> Result<Stri
 /// Run `f` over `items` with a small bounded thread pool, preserving order.
 ///
 /// Used for API resolution and downloads: enough concurrency to hide network
-/// latency without hammering NexusMods' rate limits.
+/// latency without hammering `NexusMods`' rate limits.
 pub fn parallel_map<T, R, F>(items: &[T], f: F) -> Vec<R>
 where
     T: Sync,
@@ -64,17 +64,14 @@ where
 /// How many threads to hash with: half the available cores (at least one), so a
 /// long run leaves the machine responsive.
 pub fn worker_count() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| (n.get() / 2).max(1))
-        .unwrap_or(1)
+    std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
 }
 
 /// Seconds since the Unix epoch (0 if the clock is before the epoch).
 pub fn now_epoch() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Format a count with a properly pluralized noun: `1 mod`, `2 mods`.
@@ -87,6 +84,7 @@ pub fn pluralize(count: usize, singular: &str, plural: &str) -> String {
 }
 
 /// Render a byte count in a human-friendly unit.
+#[allow(clippy::cast_precision_loss)]
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut size = bytes as f64;
@@ -127,7 +125,7 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
                 ai.next();
                 bi.next();
                 match ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase()) {
-                    Ordering::Equal => continue,
+                    Ordering::Equal => {}
                     other => return other,
                 }
             }
@@ -186,10 +184,10 @@ pub fn atomic_write_private(path: &Path, contents: &[u8]) -> Result<()> {
 
 fn atomic_write_with_mode(path: &Path, contents: &[u8], mode: Option<u32>) -> Result<()> {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "nmc".to_string());
+    let name = path.file_name().map_or_else(
+        || "nmc".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     let mut last_error = None;
     for _ in 0..128 {
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -212,9 +210,10 @@ fn atomic_write_with_mode(path: &Path, contents: &[u8], mode: Option<u32>) -> Re
             }
         }
     }
-    Err(last_error
-        .map(anyhow::Error::from)
-        .unwrap_or_else(|| anyhow::anyhow!("could not allocate a temporary file")))
+    Err(last_error.map_or_else(
+        || anyhow::anyhow!("could not allocate a temporary file"),
+        anyhow::Error::from,
+    ))
     .with_context(|| format!("failed to write {}", path.display()))
 }
 
@@ -247,7 +246,7 @@ fn write_file(path: &Path, contents: &[u8], mode: Option<u32>) -> std::io::Resul
     }
 }
 
-/// Validate a NexusMods game domain (e.g. `baldursgate3`).
+/// Validate a `NexusMods` game domain (e.g. `baldursgate3`).
 pub fn validate_game_domain(game: &str) -> Result<()> {
     if game.is_empty()
         || !game
@@ -463,9 +462,10 @@ pub fn page(text: &str) -> Result<()> {
     let configured = std::env::var("PAGER")
         .ok()
         .filter(|pager| !pager.trim().is_empty());
-    let (pager, required) = configured
-        .map(|pager| (pager, true))
-        .unwrap_or_else(|| ("less -R -F -X".to_string(), false));
+    let (pager, required) = configured.map_or_else(
+        || ("less -R -F -X".to_string(), false),
+        |pager| (pager, true),
+    );
 
     match spawn_pager(&pager) {
         Ok(mut child) => {
@@ -617,9 +617,7 @@ mod tests {
 
     #[test]
     fn worker_count_is_half_the_cores() {
-        let cores = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         assert_eq!(worker_count(), (cores / 2).max(1));
     }
 

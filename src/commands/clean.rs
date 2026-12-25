@@ -28,16 +28,14 @@ impl Keep {
     fn contains(&self, relative: &Path) -> bool {
         match self {
             Keep::Exact(paths) => paths.contains(relative),
-            Keep::ByMod(mods) => relative
-                .components()
-                .next()
-                .map(|first| mods.contains(&first.as_os_str().to_string_lossy().to_string()))
-                .unwrap_or(false),
+            Keep::ByMod(mods) => relative.components().next().is_some_and(|first| {
+                mods.contains(&first.as_os_str().to_string_lossy().to_string())
+            }),
         }
     }
 }
 
-pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
+pub fn run(args: &CleanArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
     project.ensure_lock_current()?;
     let downloads = project.downloads_dir();
@@ -61,7 +59,7 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
 
     let mut freed = 0u64;
     for path in &stale {
-        let size = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+        let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
         freed += size;
         if args.dry_run {
             println!(
@@ -128,60 +126,57 @@ fn keep_archive(paths: &mut HashSet<PathBuf>, relative: &Path) {
 }
 
 fn build_keep(project: &Project) -> Keep {
-    match &project.lock {
-        Some(lock) => {
-            let mut paths = HashSet::new();
-            for locked_mod in &lock.mods {
-                for file in &locked_mod.files {
-                    let current_relative = match &file.archive {
-                        Some(archive) => {
-                            let absolute = project.root.join(archive);
-                            absolute
-                                .strip_prefix(project.downloads_dir())
-                                .ok()
-                                .map(Path::to_path_buf)
-                        }
-                        None => Some(
-                            Path::new(&locked_mod.id.to_string())
-                                .join(cache_file_name(file.file_id, &file.file_name)),
-                        ),
-                    };
-                    if let Some(relative) = &current_relative {
-                        keep_archive(&mut paths, relative);
+    if let Some(lock) = &project.lock {
+        let mut paths = HashSet::new();
+        for locked_mod in &lock.mods {
+            for file in &locked_mod.files {
+                let current_relative = match &file.archive {
+                    Some(archive) => {
+                        let absolute = project.root.join(archive);
+                        absolute
+                            .strip_prefix(project.downloads_dir())
+                            .ok()
+                            .map(Path::to_path_buf)
                     }
+                    None => Some(
+                        Path::new(&locked_mod.id.to_string())
+                            .join(cache_file_name(file.file_id, &file.file_name)),
+                    ),
+                };
+                if let Some(relative) = &current_relative {
+                    keep_archive(&mut paths, relative);
                 }
             }
-            crate::vlog!("lock file references {} cache paths", paths.len());
-            if paths.is_empty() {
-                // A lock with no file entries must not make every cached file stale.
-                eprintln!(
-                    "note: the lock file records no archive paths; keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
-                );
-                return Keep::ByMod(
-                    project
-                        .manifest
-                        .mods
-                        .iter()
-                        .map(|entry| entry.id.to_string())
-                        .collect(),
-                );
-            }
-            Keep::Exact(paths)
         }
-        None => {
+        crate::vlog!("lock file references {} cache paths", paths.len());
+        if paths.is_empty() {
+            // A lock with no file entries must not make every cached file stale.
             eprintln!(
-                "note: no lock file found; keeping every file under a mod that is still in the project. \
-                 Run `nmc lock` first for a precise clean."
+                "note: the lock file records no archive paths; keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
             );
-            Keep::ByMod(
+            return Keep::ByMod(
                 project
                     .manifest
                     .mods
                     .iter()
                     .map(|entry| entry.id.to_string())
                     .collect(),
-            )
+            );
         }
+        Keep::Exact(paths)
+    } else {
+        eprintln!(
+            "note: no lock file found; keeping every file under a mod that is still in the project. \
+             Run `nmc lock` first for a precise clean."
+        );
+        Keep::ByMod(
+            project
+                .manifest
+                .mods
+                .iter()
+                .map(|entry| entry.id.to_string())
+                .collect(),
+        )
     }
 }
 
@@ -279,7 +274,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(stale.is_empty());
+        assert_eq!(stale, [] as [PathBuf; 0]);
         assert!(outside.is_file());
     }
 
@@ -303,7 +298,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(run(CleanArgs { dry_run: false }, dir.path()).is_err());
+        assert!(run(&CleanArgs { dry_run: false }, dir.path()).is_err());
         assert_eq!(std::fs::read(sentinel).unwrap(), b"keep");
     }
 

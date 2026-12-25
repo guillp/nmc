@@ -14,7 +14,8 @@ use crate::progress::Collecting;
 use crate::project::{LockedProject, Project};
 use crate::util;
 
-pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
+#[allow(clippy::too_many_lines)]
+pub fn run(args: &ExtractArgs, project_path: &Path) -> Result<()> {
     let project = LockedProject::load_at(project_path)?;
     let lock = &project.lock;
 
@@ -36,16 +37,15 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
             if !path.exists() {
                 bail!("archive {} is missing; run `nmc download`", path.display());
             }
-            let root = match &cache_root {
-                Some(root) => root.clone(),
-                None => {
-                    let root = util::canonicalize_inside(
-                        &project.root.join(Project::CACHE_DIR).join("downloads"),
-                        &project.root,
-                    )?;
-                    cache_root = Some(root.clone());
-                    root
-                }
+            let root = if let Some(root) = &cache_root {
+                root.clone()
+            } else {
+                let root = util::canonicalize_inside(
+                    &project.root.join(Project::CACHE_DIR).join("downloads"),
+                    &project.root,
+                )?;
+                cache_root = Some(root.clone());
+                root
             };
             let path = util::canonicalize_inside(&path, &root)?;
             if !args.no_verify {
@@ -445,12 +445,12 @@ mod tests {
             .remove("blake3");
         std::fs::write(&lock_path, serde_json::to_string(&lock).unwrap()).unwrap();
 
-        assert!(run(extract_args(false), dir.path()).is_err());
+        assert!(run(&extract_args(false), dir.path()).is_err());
         assert!(!dir.path().join("mods").exists());
 
         let mut args = extract_args(false);
         args.no_verify = true;
-        run(args, dir.path()).unwrap();
+        run(&args, dir.path()).unwrap();
         assert_eq!(
             std::fs::read(dir.path().join("mods/new.txt")).unwrap(),
             b"new"
@@ -480,7 +480,7 @@ mod tests {
         )
         .unwrap();
 
-        let error = run(extract_args(false), dir.path()).unwrap_err();
+        let error = run(&extract_args(false), dir.path()).unwrap_err();
         assert!(
             format!("{error:#}").contains("has no downloaded archive"),
             "{error:#}"
@@ -499,7 +499,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("old.txt"), b"old").unwrap();
 
-        assert!(run(extract_args(false), dir.path()).is_err());
+        assert!(run(&extract_args(false), dir.path()).is_err());
 
         assert_eq!(std::fs::read(target.join("old.txt")).unwrap(), b"old");
         assert!(!target.join("new.txt").exists());
@@ -514,7 +514,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("old.txt"), b"old").unwrap();
 
-        run(extract_args(false), dir.path()).unwrap();
+        run(&extract_args(false), dir.path()).unwrap();
 
         assert_eq!(std::fs::read(target.join("old.txt")).unwrap(), b"old");
         assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
@@ -529,7 +529,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("old.txt"), b"old").unwrap();
 
-        run(extract_args(true), dir.path()).unwrap();
+        run(&extract_args(true), dir.path()).unwrap();
 
         assert!(!target.join("old.txt").exists());
         assert_eq!(std::fs::read(target.join("new.txt")).unwrap(), b"new");
@@ -550,7 +550,7 @@ mod tests {
         let target = dir.path().join("mods");
         symlink(&external, &target).unwrap();
 
-        assert!(run(extract_args(true), dir.path()).is_err());
+        assert!(run(&extract_args(true), dir.path()).is_err());
 
         assert_eq!(std::fs::read(sentinel).unwrap(), b"keep");
         assert!(!external.join("new.txt").exists());
@@ -587,7 +587,7 @@ mod tests {
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o555)).unwrap();
         std::fs::set_permissions(&old_file, std::fs::Permissions::from_mode(0o640)).unwrap();
 
-        run(extract_args(false), dir.path()).unwrap();
+        run(&extract_args(false), dir.path()).unwrap();
 
         assert_eq!(mode(&target), 0o700);
         assert_eq!(mode(&private), 0o555);

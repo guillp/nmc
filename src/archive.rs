@@ -46,7 +46,7 @@ pub fn normalize(name: &str) -> Option<String> {
     let mut parts = Vec::new();
     for part in name.split('/') {
         match part {
-            "" | "." => continue,
+            "" | "." => {}
             ".." => return None,
             part => parts.push(part),
         }

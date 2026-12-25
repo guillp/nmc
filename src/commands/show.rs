@@ -11,7 +11,8 @@ use crate::nexus::url;
 use crate::project::Project;
 use crate::util;
 
-pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
+#[allow(clippy::too_many_lines)]
+pub fn run(args: &ShowArgs, project_path: &Path) -> Result<()> {
     let project = Project::load_at(project_path)?;
 
     if args.json {
@@ -121,10 +122,7 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
                     continue;
                 }
                 let category = util::sanitize(file.category_name.as_deref().unwrap_or("?"));
-                let size = file
-                    .size
-                    .map(util::human_size)
-                    .unwrap_or_else(|| "?".to_string());
+                let size = file.size.map_or_else(|| "?".to_string(), util::human_size);
                 let _ = writeln!(
                     out,
                     "        - [{category}] {} (file_id {}, {size})",
