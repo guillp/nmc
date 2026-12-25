@@ -73,9 +73,9 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
     }
     project.save_lock(&new_lock)?;
     println!(
-        "Lock file updated ({} mods, {} conflicts)",
-        new_lock.mods.len(),
-        new_lock.conflicts.len()
+        "Lock file updated ({}, {})",
+        crate::util::pluralize(new_lock.mods.len(), "mod", "mods"),
+        crate::util::pluralize(new_lock.conflicts.len(), "conflict", "conflicts")
     );
     Ok(())
 }

@@ -93,7 +93,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     };
     if archives.is_empty() && target_existed && !args.clean {
         println!(
-            "Extracted 0 archive(s) into {}",
+            "Extracted 0 archives into {}",
             util::sanitize(&target.display().to_string())
         );
         return Ok(());
@@ -120,8 +120,8 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
 
     replace_target(staging, &target, target_existed, target_permissions)?;
     println!(
-        "Extracted {} archive(s) into {}",
-        archives.len(),
+        "Extracted {} into {}",
+        util::pluralize(archives.len(), "archive", "archives"),
         util::sanitize(&target.display().to_string())
     );
     Ok(())
