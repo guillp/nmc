@@ -106,7 +106,7 @@ jobs:
           fi
           {
             echo
-            echo "## \`$TAG\`"
+            echo "## ${TAG^^}"
             echo
             if [[ -n "${GITHUB_SHA:-}" ]]; then
               echo "Commit: [\`${GITHUB_SHA:0:7}\`](https://github.com/guillp/nmc/commit/$GITHUB_SHA)"

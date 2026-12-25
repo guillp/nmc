@@ -15,6 +15,7 @@ nav = [
   { "Getting started" = "getting-started.md" },
   { "Commands" = "commands.md" },
   { "Configuration" = "configuration.md" },
+  { "Performance" = "performance.md" },
   { "Guides" = [
     { "Collections & load order" = "guides/collections.md" },
     { "Files & extraction" = "guides/files.md" },

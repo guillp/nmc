@@ -23,7 +23,8 @@ The whole workflow uses four core commands: `init`, `add`, `lock`, and `extract`
     | macOS arm64          | `aarch64-apple-darwin`      | `.tar.gz`         |
     | Windows x86_64       | `x86_64-pc-windows-msvc`    | `.zip`            |
 
-    Every release includes `checksums.txt` with SHA-256 hashes.
+    Every release includes `checksums.txt` with SHA-256 hashes and an accumulated `PERFORMANCE.md` report.
+    See [Performance & Release History](performance.md) for the benchmark methodology and version history.
     For example, on Linux:
 
     ```sh

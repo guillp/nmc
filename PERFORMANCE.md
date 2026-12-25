@@ -9,7 +9,7 @@ It attaches the accumulated history to each GitHub release.
 cargo test --locked --release --test nexus_collection benchmark_locked_collection_workflow -- --ignored --nocapture
 ```
 
-## `Local benchmark`
+## Local Benchmark
 
 ```text
 
