@@ -1,12 +1,12 @@
 # nmc — NexusMods CLI
 
-[![CI][ci-badge]][ci] [![Zensical docs][docs-badge]][docs] [![Rust 1.95+][rust-badge]][rust]
+[![CI][ci-badge]][ci] [![Documentation][docs-badge]][docs] [![Rust 1.95+][rust-badge]][rust]
 [![Apache-2.0 license][license-badge]][license]
 
 [ci]: https://github.com/guillp/nmc/actions/workflows/ci.yml
 [ci-badge]: https://github.com/guillp/nmc/actions/workflows/ci.yml/badge.svg
 [docs]: docs/
-[docs-badge]: https://img.shields.io/badge/docs-Zensical-8A2BE2.svg
+[docs-badge]: https://img.shields.io/badge/docs-Documentation-8A2BE2.svg
 [rust]: https://www.rust-lang.org/
 [rust-badge]: https://img.shields.io/badge/rust-1.95%2B-orange.svg?logo=rust
 [license]: https://github.com/guillp/nmc/blob/main/LICENSE
@@ -24,8 +24,7 @@ It is deliberately similar to package managers like `uv`/`npm`, and uses the sam
 
 ## Documentation
 
-The [Zensical docs](docs/) include task-focused guides and a full command reference.
-For development setup, documentation builds, tests, benchmarks, and releases, see [CONTRIBUTING.md](CONTRIBUTING.md).
+The [documentation](docs/) includes task-focused guides and a full command reference.
 
 ## Requirements
 
@@ -320,3 +319,7 @@ Mods are extracted in load order, so when two mods ship the same path the later 
 - Archive extraction validates entry paths and refuses `..`/absolute paths,
   so archives cannot escape the target directory.
 - `.zip`, `.7z` and `.rar` are all read natively in pure Rust (via `unarc-rs`); no external archive tool is needed.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, documentation builds, tests, benchmarks, and releases.
