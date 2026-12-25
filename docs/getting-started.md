@@ -11,9 +11,8 @@ The whole workflow uses four core commands: `init`, `add`, `lock`, and `extract`
 
 === "Prebuilt binary"
 
-    Download the archive for your platform from the
-    [GitHub releases](https://github.com/guillp/nmc/releases), extract it, and place the `nmc`
-    executable on your `PATH`.
+    Download the archive for your platform from the [GitHub releases](https://github.com/guillp/nmc/releases),
+    extract it, and place the `nmc` executable on your `PATH`.
     Every release includes SHA-256 checksums for verifying the download.
 
 === "From a checkout"
@@ -35,8 +34,7 @@ nmc --help
 ## Configure Access
 
 Public metadata can be read without credentials.
-Downloading requires either a NexusMods API key with Premium access or a web session cookie
-for standard downloads.
+Downloading requires either a NexusMods API key with Premium access or a web session cookie for standard downloads.
 
 === "API key"
 
@@ -55,21 +53,17 @@ for standard downloads.
     nmc config check
     ```
 
-    Copy the full cookie from an authenticated browser session on
-    [NexusMods](https://www.nexusmods.com).
+    Copy the full cookie from an authenticated browser session on [NexusMods](https://www.nexusmods.com).
     The cookie is verified before it is saved and is only sent to approved NexusMods hosts.
 
 !!! note "Credentials are optional until you download"
 
-    You can initialize a project, inspect its manifest,
-    and prepare completions before configuring credentials.
-    See [Configuration](configuration.md) for environment variables, storage locations,
-    and validation options.
+    You can initialize a project, inspect its manifest, and prepare completions before configuring credentials.
+    See [Configuration](configuration.md) for environment variables, storage locations, and validation options.
 
 ## Create Your First Project
 
-Create a dedicated directory, then initialize it with your NexusMods game domain
-and extraction target:
+Create a dedicated directory, then initialize it with your NexusMods game domain and extraction target:
 
 ```sh
 mkdir my-modpack
@@ -92,8 +86,7 @@ nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
 
 Collections include mandatory mods by default.
 Add `--optional` to include optional mods too.
-To pin specific archives for a direct mod,
-repeat `--file` or pass a comma-separated list to `--file-ids`:
+To pin specific archives for a direct mod, repeat `--file` or pass a comma-separated list to `--file-ids`:
 
 ```sh
 nmc add 1234 --file 42
@@ -113,8 +106,7 @@ nmc lock
 nmc extract
 ```
 
-`nmc lock` resolves the manifest, downloads missing archives, records BLAKE3 checksums,
-and detects file conflicts.
+`nmc lock` resolves the manifest, downloads missing archives, records BLAKE3 checksums, and detects file conflicts.
 `nmc extract` verifies those inputs and extracts in load order, so later mods win conflicts.
 
 If you want to download without writing the lock yet, use `nmc download` first.

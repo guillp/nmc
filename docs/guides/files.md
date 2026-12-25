@@ -41,8 +41,7 @@ nmc files config 1234 --file 42 --ignore 'docs/*'
 ```
 
 The positional ID is the mod ID.
-`--file` is the archive's file ID and is required when the mod has several files
-or its cached identity is ambiguous.
+`--file` is the archive's file ID and is required when the mod has several files or its cached identity is ambiguous.
 
 | Option               | Effect                                                         |
 | -------------------- | -------------------------------------------------------------- |
@@ -121,5 +120,5 @@ nmc extract --clean
 
 If `files` reports no downloaded archive, run `nmc download` and `nmc lock`.
 If configuration cannot identify an archive,
-pass `--file <id>` explicitly or create a fresh lock. nmc records a `.nmc.json` sidecar
-for verified downloads and explicit file configuration instead of guessing from filenames.
+pass `--file <id>` explicitly or create a fresh lock. nmc records a `.nmc.json` sidecar for verified downloads
+and explicit file configuration instead of guessing from filenames.

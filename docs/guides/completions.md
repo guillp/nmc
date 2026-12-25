@@ -80,8 +80,7 @@ nmc config set-key
 
 A successful catalog result is cached on disk.
 Later completions can reuse that result offline.
-The current project's game is always included as a fallback,
-even without credentials or a cached catalog.
+The current project's game is always included as a fallback, even without credentials or a cached catalog.
 
 !!! note "Authentication and timeouts"
 
@@ -92,8 +91,7 @@ even without credentials or a cached catalog.
 ## Refresh After Upgrading
 
 Regenerate and re-source the script after upgrading or moving the nmc binary.
-The registration records the executable's absolute path so completions continue to work
-after you change directories.
+The registration records the executable's absolute path so completions continue to work after you change directories.
 
 ```sh
 nmc completions bash > ~/.local/share/bash-completion/completions/nmc

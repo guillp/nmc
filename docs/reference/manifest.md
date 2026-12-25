@@ -46,8 +46,7 @@ ignore = ["docs/*"]
 ```
 
 Most collection and mod metadata is managed by nmc.
-Use commands for additions, removals, and ordering so exclusions, pins,
-and collection relationships stay consistent.
+Use commands for additions, removals, and ordering so exclusions, pins, and collection relationships stay consistent.
 
 ## Project Fields
 
@@ -117,8 +116,7 @@ Other versions are rejected rather than interpreted inconsistently.
 ## Freshness and Lock-Only Use
 
 When both files exist, lock-driven commands compare the manifest's semantic digest with the lock.
-Formatting and comments do not change the digest; mods, order, targets, pins,
-and extraction options do.
+Formatting and comments do not change the digest; mods, order, targets, pins, and extraction options do.
 
 A stale lock must be regenerated before commands that rely on it.
 A checkout with only `nmc.lock` remains valid for `download` and `extract`.

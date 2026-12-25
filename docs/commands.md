@@ -36,8 +36,7 @@ nmc add abc123 --optional
 ```
 
 Explicit file selections stay pinned.
-A direct mod added without a file selection remains unpinned
-so `nmc update` can advance its default file.
+A direct mod added without a file selection remains unpinned so `nmc update` can advance its default file.
 
 ## Resolution Commands
 
@@ -49,8 +48,7 @@ so `nmc update` can advance its default file.
 | `update`   | Refresh collections and mod file selections.          | `nmc update --check`     |
 
 `download` uses the lock when present, so lock-only checkouts work without a manifest.
-`lock --no-download` records expected archive paths but warns
-that conflict information may be incomplete.
+`lock --no-download` records expected archive paths but warns that conflict information may be incomplete.
 
 `extract` merges with an existing target by default.
 `--clean` replaces it, `--target` overrides the configured directory,

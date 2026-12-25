@@ -5,8 +5,7 @@ icon: lucide/life-buoy
 # Troubleshooting
 
 Start with the exact error, then check the project files and the command's suggested next step.
-Most resolution problems are repaired by refreshing credentials, selecting a file explicitly,
-or regenerating the lock.
+Most resolution problems are repaired by refreshing credentials, selecting a file explicitly, or regenerating the lock.
 
 ## Credentials and Downloads
 
@@ -33,8 +32,7 @@ Bot challenges and expired sessions cannot be repaired with `--no-check`.
 
 nmc enforces HTTPS and approved NexusMods hosts to protect credentials.
 Do not disable these checks.
-Retry later or report the unexpected redirect with verbose output,
-removing any sensitive values first.
+Retry later or report the unexpected redirect with verbose output, removing any sensitive values first.
 
 ## Resolution and Lockfiles
 
@@ -82,8 +80,7 @@ nmc download --force
 ### Offline Conflict Information Is Incomplete
 
 Run `nmc lock` without `--no-download`.
-Offline locks reuse conflict data only for an identical resolution and always warn
-when information may be incomplete.
+Offline locks reuse conflict data only for an identical resolution and always warn when information may be incomplete.
 
 ## Files and Extraction
 
@@ -113,14 +110,12 @@ Remember that `info.json` matches only the root, while `*info.json` matches at a
 
 The original target should remain untouched because extraction uses staging.
 Read the error, repair the archive or options, and retry.
-When merging a large existing target,
-also check that the target's parent has enough free space for the staging copy.
+When merging a large existing target, also check that the target's parent has enough free space for the staging copy.
 
 ### A Symlink or Unsafe Path Was Refused
 
 Use the real directory path instead of a symlinked cache or final target.
-Do not bypass archive path validation;
-repack archives containing absolute or `..` paths before using them.
+Do not bypass archive path validation; repack archives containing absolute or `..` paths before using them.
 
 ## Collections and Ordering
 
@@ -132,8 +127,7 @@ Check the manifest if the mod still returns.
 
 ### A Manual Order Produced a Warning
 
-The warning means your position disagrees with a collection's intended order. nmc preserves your
-choice.
+The warning means your position disagrees with a collection's intended order. nmc preserves your choice.
 Review `nmc show` and `nmc files --conflicts`, then either keep the override or clear it:
 
 ```sh
@@ -161,8 +155,7 @@ Remember that `nmc update` always refreshes by design.
 
 Check project discovery with `-C/--project`, confirm the manifest or lock contains candidates,
 and regenerate the script after moving the executable.
-Online game domains additionally require a valid API key;
-current-project and cached values remain available offline.
+Online game domains additionally require a valid API key; current-project and cached values remain available offline.
 
 ## Get Help
 

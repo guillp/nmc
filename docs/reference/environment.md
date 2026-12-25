@@ -53,10 +53,8 @@ nmc --no-progress --no-pager --no-links show > modlist.txt
 nmc --no-progress download 2> download-errors.log
 ```
 
-Redirected stdout is not a terminal,
-so hyperlinks and Unicode status symbols are omitted automatically.
-Explicit flags are useful when output is captured by a terminal multiplexer, CI wrapper,
-or pseudo-TTY.
+Redirected stdout is not a terminal, so hyperlinks and Unicode status symbols are omitted automatically.
+Explicit flags are useful when output is captured by a terminal multiplexer, CI wrapper, or pseudo-TTY.
 
 ## Status Messages
 
@@ -77,8 +75,7 @@ error: archive checksum verification failed
 ```
 
 `NO_COLOR` also selects the plain forms.
-Errors returned by the top-level command include the full context chain to make the failing
-operation clear.
+Errors returned by the top-level command include the full context chain to make the failing operation clear.
 
 ## Paths and Links
 
@@ -117,5 +114,4 @@ Disable them for logs or to see per-file details:
 nmc --no-progress download
 ```
 
-Cached files are excluded from progress totals so percentages
-and speeds reflect actual download work.
+Cached files are excluded from progress totals so percentages and speeds reflect actual download work.

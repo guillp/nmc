@@ -30,12 +30,10 @@ The lock is rebuilt after resolution.
 
 ### Pinned and Unpinned Mods
 
-- A direct mod added without `--file` or `--file-ids` remains unpinned
-  and can advance to a newer default file.
+- A direct mod added without `--file` or `--file-ids` remains unpinned and can advance to a newer default file.
 - Explicit file selections stay pinned.
 - Collections pin the exact files recorded for each contributing collection.
-- Collection updates replace only that collection's pins,
-  leaving direct pins and other collections intact.
+- Collection updates replace only that collection's pins, leaving direct pins and other collections intact.
 
 To change a direct mod's selection, add it again with the desired file IDs:
 
@@ -71,14 +69,12 @@ Use `clean` when you want to reclaim their space.
 nmc reset
 ```
 
-Reset removes mods, collections, per-file options, exclusions, global ignores,
-and the configured target.
+Reset removes mods, collections, per-file options, exclusions, global ignores, and the configured target.
 It keeps downloaded archives and invalidates the lock so stale resolution data is not reused.
 
 !!! warning "Reset changes project behavior"
 
-    The next extraction target returns to the default `mods` directory
-    unless you configure a new target.
+    The next extraction target returns to the default `mods` directory unless you configure a new target.
     Commit or back up `nmc.toml` first if you need the previous declaration.
 
 ## Share and Restore a Modpack
@@ -99,8 +95,7 @@ nmc extract
 ```
 
 A lock-only checkout is sufficient for `download` and `extract`.
-When both project files are present,
-lock-driven commands verify that the lock matches the manifest's semantic digest.
+When both project files are present, lock-driven commands verify that the lock matches the manifest's semantic digest.
 
 After intentional manifest edits, regenerate the lock:
 

@@ -4,8 +4,7 @@ icon: lucide/settings
 
 # Configuration
 
-nmc separates global credentials, project declarations, generated resolution data,
-and downloaded archives.
+nmc separates global credentials, project declarations, generated resolution data, and downloaded archives.
 This keeps secrets out of the modpack and makes the project easy to share.
 
 ## Credentials
@@ -28,8 +27,7 @@ nmc config path
 
 Omit the value to use a hidden prompt or stdin.
 This avoids exposing secrets in shell history and the process list.
-`--no-check` saves without validation,
-which is useful offline but does not make rejected credentials work.
+`--no-check` saves without validation, which is useful offline but does not make rejected credentials work.
 
 Environment variables take precedence over stored values:
 
@@ -39,13 +37,12 @@ Environment variables take precedence over stored values:
 | `NEXUS_API_KEY`     | Alternative API key variable.                      |
 | `NEXUSMODS_COOKIES` | Full NexusMods session cookie string.              |
 
-On Linux, the file is typically `~/.config/nmc/config.toml`. nmc creates it with owner-only
-permissions and warns if other local users can read it.
+On Linux, the file is typically `~/.config/nmc/config.toml`. nmc creates it with owner-only permissions and warns
+if other local users can read it.
 
 !!! warning "Cookie scope"
 
-    Cookies are sent only to `https://www.nexusmods.com` for session verification
-    and applicable web downloads.
+    Cookies are sent only to `https://www.nexusmods.com` for session verification and applicable web downloads.
     HTTPS and approved hosts are enforced, and cross-origin redirects strip the cookie.
 
 ## Project Files
@@ -86,8 +83,7 @@ On Linux, the cache is typically under `~/.cache/nmc/mods`.
 - Repeated resolution is faster and makes fewer API requests.
 - `--refresh` bypasses the cache for the current command.
 - `nmc update` always refreshes because its purpose is to find new versions.
-- Game-domain completion uses the same disk cache and remains available offline
-  after one successful online result.
+- Game-domain completion uses the same disk cache and remains available offline after one successful online result.
 
 ## Output and Terminal Behavior
 
