@@ -15,3 +15,6 @@ code-blocks = false
 
 [MD060]
 style = "aligned"
+
+[per-file-ignores]
+"docs/index.md" = ["MD013", "MD033"]

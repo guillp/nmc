@@ -13,6 +13,24 @@ It is deliberately similar to package managers like `uv`/`npm`, and uses the sam
 - a generated lock file (`nmc.lock`),
 - and a local cache (`.nmc/`).
 
+## Documentation
+
+The [Zensical docs](docs/) include task-focused guides and a full command reference.
+It uses a customizable light/dark theme, configured in [zensical.toml](zensical.toml).
+
+Preview it locally with Python 3.12 or newer:
+
+```sh
+python3 -m venv target/docs-venv
+target/docs-venv/bin/pip install -r docs-requirements.txt
+target/docs-venv/bin/zensical serve
+```
+
+Create a strict production build with `target/docs-venv/bin/zensical build --clean --strict`.
+Generated files are written to the ignored `target/docs-site/` directory.
+The documentation workflow builds and uploads the site as an artifact.
+Deployment is not enabled.
+
 ## Requirements
 
 For `nmc` to be able to download files from NexusMods, you either need:
