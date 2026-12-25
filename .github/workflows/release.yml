@@ -154,10 +154,21 @@ jobs:
             if [[ "$target" == *windows* ]]; then
               (cd "$dir" && zip -q "$workspace/release/nmc-$VERSION-$target.zip" nmc.exe)
             else
+              chmod +x "$dir/nmc"
               tar -czf "$workspace/release/nmc-$VERSION-$target.tar.gz" -C "$dir" nmc
             fi
           done
           (cd "$workspace/release" && sha256sum nmc-* PERFORMANCE.md > checksums.txt)
+          for archive in "$workspace"/release/*.tar.gz; do
+            rm -rf "$workspace/package-smoke"
+            mkdir -p "$workspace/package-smoke"
+            tar -xzf "$archive" -C "$workspace/package-smoke"
+            test -x "$workspace/package-smoke/nmc"
+            if [[ "$archive" == *x86_64-unknown-linux-gnu.tar.gz ]]; then
+              "$workspace/package-smoke/nmc" --version
+              "$workspace/package-smoke/nmc" --help > /dev/null
+            fi
+          done
           ls -la "$workspace/release"
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
