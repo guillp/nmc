@@ -45,11 +45,11 @@ pub fn run(args: OrderArgs, project_path: &Path) -> Result<()> {
         Position::Before => "before",
         Position::After => "after",
     };
-    println!(
+    crate::util::print_success(&format!(
         "Moved mod {} {relation} mod {other_mod_id} (now at position {})",
         args.mod_id,
         insert_at + 1
-    );
+    ));
     warn_on_collection_conflicts(&project, args.mod_id);
     Ok(())
 }
@@ -88,9 +88,11 @@ fn clear_manual_order(project: &mut Project, mod_id: u64) -> Result<()> {
         .map(|index| index + 1);
     project.save_manifest()?;
     if let Some(position) = position {
-        println!("Cleared the manual order of mod {mod_id} (now at position {position})");
+        crate::util::print_success(&format!(
+            "Cleared the manual order of mod {mod_id} (now at position {position})"
+        ));
     } else {
-        println!("Cleared the manual order of mod {mod_id}");
+        crate::util::print_success(&format!("Cleared the manual order of mod {mod_id}"));
     }
     Ok(())
 }
@@ -99,14 +101,16 @@ fn clear_manual_order(project: &mut Project, mod_id: u64) -> Result<()> {
 /// manifest no longer matches.
 fn warn_on_collection_conflicts(project: &Project, mod_id: u64) {
     for collection in project.manifest.conflicting_collections(mod_id) {
-        let name = collection
-            .name
-            .as_deref()
-            .unwrap_or(collection.slug.as_str());
-        eprintln!(
-            "warning: mod {mod_id}'s new position disagrees with the order defined by \
-             collection `{name}`"
+        let name = crate::util::sanitize(
+            collection
+                .name
+                .as_deref()
+                .unwrap_or(collection.slug.as_str()),
         );
+        crate::util::print_warning(&format!(
+            "mod {mod_id}'s new position disagrees with the order defined by \
+             collection `{name}`"
+        ));
     }
 }
 

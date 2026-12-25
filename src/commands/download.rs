@@ -32,7 +32,14 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
         }
         let targets = collect_from_lock(&locked.lock);
         let force = args.force;
-        execute(&args, &client, &locked.lock.game, &downloads_dir, targets)?;
+        execute(
+            &args,
+            &client,
+            &locked.lock.game,
+            &locked.root,
+            &downloads_dir,
+            targets,
+        )?;
         if update_lock_from_cache(&mut locked, &downloads_dir, force)? {
             locked.lock.validate()?;
             let text = serde_json::to_string_pretty(&locked.lock)?;
@@ -51,7 +58,14 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     }
     let targets = collect_from_manifest(&project, &client, &game)?;
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
-    execute(&args, &client, &game, &downloads_dir, targets)?;
+    execute(
+        &args,
+        &client,
+        &game,
+        &project.root,
+        &downloads_dir,
+        targets,
+    )?;
     println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
     Ok(())
 }
@@ -102,6 +116,7 @@ fn execute(
     args: &DownloadArgs,
     client: &NexusClient,
     game: &str,
+    project_root: &Path,
     downloads_dir: &Path,
     mut targets: Targets,
 ) -> Result<()> {
@@ -109,12 +124,12 @@ fn execute(
     let skipped = &targets.skipped;
 
     for skip in skipped {
-        eprintln!(
-            "warning: skipping mod {} ({}): {}",
+        util::print_warning(&format!(
+            "skipping mod {} ({}): {}",
             skip.id,
             util::sanitize(skip.name.as_deref().unwrap_or("unknown name")),
             util::sanitize(&skip.reason)
-        );
+        ));
     }
 
     if targets.files.is_empty() {
@@ -187,11 +202,11 @@ fn execute(
     }
     progress.finish();
 
-    println!(
+    util::print_success(&format!(
         "Downloaded {} into {}",
         util::pluralize(downloaded, "file", "files"),
-        util::sanitize(&downloads_dir.display().to_string())
-    );
+        util::sanitize(&util::display_path(project_root, downloads_dir))
+    ));
     if already_present > 0 {
         println!(
             "{} already present.",
@@ -445,6 +460,7 @@ mod tests {
             &DownloadArgs { force: false },
             &client,
             "game",
+            dir.path(),
             dir.path(),
             targets,
         )

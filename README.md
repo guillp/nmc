@@ -196,6 +196,11 @@ Mod and collection names in `nmc show` and `nmc files` are rendered as clickable
 They are emitted only when stdout is a terminal, so piped or redirected output stays plain;
 pass `--no-links` to disable them entirely.
 
+Successful status lines use `✓`, warnings use `⚠`, and errors use `✗` on capable
+terminals. Piped output keeps plain text and the `warning:`/`error:` prefixes.
+Paths inside the project are shown relative to the project root; external paths
+remain absolute.
+
 Mod metadata is cached on disk (in the user cache directory, e.g. `~/.cache/nmc/mods` on Linux) for an hour,
 so resolving a large collection is fast on repeated runs.
 Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes.

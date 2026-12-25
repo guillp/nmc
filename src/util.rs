@@ -330,6 +330,13 @@ fn expand_home(path: &str) -> Option<std::path::PathBuf> {
     Some(dirs::home_dir()?.join(rest))
 }
 
+pub fn display_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 /// Mask an API key for display, keeping only a short prefix/suffix.
 pub fn mask_secret(secret: &str) -> String {
     let chars: Vec<char> = secret.chars().collect();
@@ -390,6 +397,30 @@ fn color_enabled() -> bool {
         return false;
     }
     std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
+}
+
+pub fn print_success(message: &str) {
+    if color_enabled() {
+        println!("✓ {message}");
+    } else {
+        println!("{message}");
+    }
+}
+
+pub fn print_warning(message: &str) {
+    if color_enabled() {
+        eprintln!("⚠ {message}");
+    } else {
+        eprintln!("warning: {message}");
+    }
+}
+
+pub fn print_error(message: &str) {
+    if color_enabled() {
+        eprintln!("✗ {message}");
+    } else {
+        eprintln!("error: {message}");
+    }
 }
 
 pub fn arrow() -> &'static str {
@@ -621,6 +652,20 @@ mod tests {
     fn mask_short_secret() {
         assert_eq!(mask_secret("abc"), "***");
         assert_eq!(mask_secret("abcdefghij"), "abcd…ghij");
+    }
+
+    #[test]
+    fn display_paths_are_relative_inside_the_project_only() {
+        let root = Path::new("/tmp/project");
+        assert_eq!(display_path(root, &root.join("nmc.lock")), "nmc.lock");
+        assert_eq!(
+            display_path(root, &root.join(".nmc/downloads")),
+            ".nmc/downloads"
+        );
+        assert_eq!(
+            display_path(root, Path::new("/tmp/other/mods")),
+            "/tmp/other/mods"
+        );
     }
 
     #[test]

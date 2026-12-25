@@ -322,7 +322,7 @@ fn configure(
     if args.clear {
         project.manifest.files.remove(&target);
         project.save_manifest()?;
-        println!("Cleared extraction options for file {target}");
+        util::print_success(&format!("Cleared extraction options for file {target}"));
         return Ok(());
     }
     validate_file_identities(project, mod_id, args.file, archives)?;
@@ -388,10 +388,10 @@ fn configure(
     }
     project.manifest.files.insert(target, options.clone());
     project.save_manifest()?;
-    println!(
+    util::print_success(&format!(
         "Updated extraction options for file {target}: {}",
         format_file_options(&options)
-    );
+    ));
     Ok(())
 }
 

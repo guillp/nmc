@@ -32,7 +32,10 @@ pub fn run(args: ConfigArgs) -> Result<()> {
 
             config.api_key = Some(key);
             config.save()?;
-            println!("API key saved to {} ({status})", Config::path()?.display());
+            util::print_success(&format!(
+                "API key saved to {} ({status})",
+                Config::path()?.display()
+            ));
         }
         ConfigCommand::SetCookie { cookie, no_check } => {
             let cookie = read_secret(
@@ -65,10 +68,10 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             config.cookies = Some(cookie);
             config.save()?;
             let status = if verified { "verified" } else { "not verified" };
-            println!(
+            util::print_success(&format!(
                 "Session cookie saved to {} ({status})",
                 Config::path()?.display()
-            );
+            ));
         }
         ConfigCommand::Show => {
             let config = Config::load()?;
@@ -97,17 +100,17 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             let client = nexus_client()?;
             if has_key {
                 let user = client.validate()?;
-                println!(
+                util::print_success(&format!(
                     "API key is valid for user `{}` (premium: {})",
                     util::sanitize(user.name.as_deref().unwrap_or("unknown")),
                     if user.is_premium { "yes" } else { "no" }
-                );
+                ));
             } else {
                 print_api_key_not_set();
             }
             if has_cookie {
                 match client.check_cookie()? {
-                    true => println!("Session cookie is valid (signed in)."),
+                    true => util::print_success("Session cookie is valid (signed in)."),
                     false => bail!(
                         "the session cookie was rejected — www.nexusmods.com did not sign the session in"
                     ),

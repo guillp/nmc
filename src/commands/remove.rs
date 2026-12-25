@@ -25,7 +25,7 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
         }
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
-        println!("Removed mod {id}");
+        crate::util::print_success(&format!("Removed mod {id}"));
     } else {
         if project.manifest.find_collection(target).is_none() {
             bail!("collection `{target}` is not part of this project");
@@ -57,11 +57,15 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
         prune_excluded_mods(&mut project);
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
-        println!("Removed collection `{}`", crate::util::sanitize(target));
+        crate::util::print_success(&format!(
+            "Removed collection `{}`",
+            crate::util::sanitize(target)
+        ));
         if !removed_mods.is_empty() {
-            let count = removed_mods.len();
-            let noun = if count == 1 { "mod" } else { "mods" };
-            println!("Also removed {count} {noun} found only in this collection");
+            println!(
+                "Also removed {} found only in this collection",
+                crate::util::pluralize(removed_mods.len(), "mod", "mods")
+            );
         }
     }
     Ok(())

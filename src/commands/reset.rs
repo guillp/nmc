@@ -26,12 +26,12 @@ pub fn run(project_path: &Path) -> Result<()> {
     project.save_manifest()?;
     project.invalidate_lock()?;
 
-    println!(
+    crate::util::print_success(&format!(
         "Reset project `{}` (removed {} and {})",
         project.manifest.project.name,
         crate::util::pluralize(mods, "mod", "mods"),
         crate::util::pluralize(collections, "collection", "collections")
-    );
+    ));
     println!("Cached downloads were kept.");
     Ok(())
 }

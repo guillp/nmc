@@ -94,7 +94,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     if archives.is_empty() && target_existed && !args.clean {
         println!(
             "No archives to extract; existing files in {} were left unchanged.",
-            util::sanitize(&target.display().to_string())
+            util::sanitize(&util::display_path(&project.root, &target))
         );
         return Ok(());
     }
@@ -124,16 +124,20 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
         util::pluralize(archives.len(), "archive", "archives"),
         util::pluralize(lock.mods.len(), "mod", "mods")
     );
-    let target = util::sanitize(&target.display().to_string());
+    let target_display = util::sanitize(&util::display_path(&project.root, &target));
     if target_existed {
         let mode = if args.clean {
             "replaced existing files"
         } else {
             "merged with existing files"
         };
-        println!("Extracted {extracted} into {target} ({mode})");
+        util::print_success(&format!(
+            "Extracted {extracted} into {target_display} ({mode})"
+        ));
     } else {
-        println!("Created {target} and extracted {extracted}");
+        util::print_success(&format!(
+            "Created {target_display} and extracted {extracted}"
+        ));
     }
     Ok(())
 }
@@ -309,15 +313,15 @@ fn replace_target(
     let backup_path = backup.path().to_path_buf();
     if let Err(error) = make_owner_writable(backup.path()) {
         let _ = backup.keep();
-        eprintln!(
-            "warning: extraction succeeded but old target cleanup failed at {}; the backup was preserved: {error}",
+        util::print_warning(&format!(
+            "extraction succeeded but old target cleanup failed at {}; the backup was preserved: {error}",
             backup_path.display()
-        );
+        ));
     } else if let Err(error) = backup.close() {
-        eprintln!(
-            "warning: extraction succeeded but old target cleanup failed at {}: {error}",
+        util::print_warning(&format!(
+            "extraction succeeded but old target cleanup failed at {}: {error}",
             backup_path.display()
-        );
+        ));
     }
     Ok(())
 }
