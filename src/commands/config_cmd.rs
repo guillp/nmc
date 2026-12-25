@@ -126,9 +126,7 @@ fn print_api_key_not_set() {
 }
 
 fn print_cookie_not_set() {
-    println!(
-        "Session cookie: not set (set {COOKIES_ENV} or run `nmc config set-cookie <COOKIE>`)"
-    );
+    println!("Session cookie: not set (set {COOKIES_ENV} or run `nmc config set-cookie <COOKIE>`)");
 }
 
 /// Take a secret from the argument, or read it from stdin when omitted so it
