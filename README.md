@@ -85,7 +85,8 @@ conflict-listing, extraction, and total times.
 Fixture creation is excluded from timings;
 results are informational and are not a CI performance gate.
 See [the fixture notes](tests/fixtures/zbnrcj/README.md) for recording and refresh details.
-The release workflow regenerates [PERFORMANCE.md](PERFORMANCE.md) and attaches it to each release.
+The release workflow appends each version to [PERFORMANCE.md](PERFORMANCE.md).
+It attaches the accumulated history to each release.
 
 ## Configure
 
