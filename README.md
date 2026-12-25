@@ -178,6 +178,10 @@ Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics 
 Downloads show a two-level progress view
 (overall + current file); pass `--no-progress` to turn it off.
 
+`nmc update` uses Unicode arrows on capable terminals and ASCII arrows otherwise;
+`--check` prints a summary of available updates. `nmc clean` uses a consistent
+`Nothing to clean.` message and sends cache-matching notes to stderr.
+
 Mod and collection names in `nmc show` and `nmc files` are rendered as clickable terminal hyperlinks
 (OSC 8) pointing at their NexusMods page.
 They are emitted only when stdout is a terminal, so piped or redirected output stays plain;

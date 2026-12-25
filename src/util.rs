@@ -383,6 +383,10 @@ fn color_enabled() -> bool {
     std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
 }
 
+pub fn arrow() -> &'static str {
+    if color_enabled() { "→" } else { "->" }
+}
+
 /// Render a `/`-separated path with its folder separators in bold blue.
 ///
 /// When styling is disabled (not a terminal, `NO_COLOR`, `TERM=dumb`) the plain
