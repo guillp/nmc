@@ -31,6 +31,15 @@ pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
         file_count,
         lock.conflicts.len()
     );
+    if args.no_download {
+        println!(
+            "\nNext: run `nmc download` to fetch the archives, then `nmc lock` without `--no-download`."
+        );
+    } else if !lock.conflicts.is_empty() {
+        println!("\nNext: run `nmc files --conflicts` to review conflicts, then `nmc extract`.");
+    } else {
+        println!("\nNext: run `nmc extract` to extract the downloaded archives.");
+    }
     Ok(())
 }
 

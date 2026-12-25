@@ -98,6 +98,7 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             print_removed(&outcome.removed);
         }
     }
+    println!("\nNext: run `nmc download` to fetch files or `nmc lock` to resolve the project.");
     Ok(())
 }
 

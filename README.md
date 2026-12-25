@@ -120,6 +120,9 @@ nmc lock        # resolve + download + record checksums and conflicts
 nmc extract     # extract into the target directory, in load order
 ```
 
+Commands such as `init`, `add`, `download`, and `lock` print a contextual `Next:` hint
+with a useful follow-up command.
+
 ## Commands
 
 | Command                             | Description                                                                                                                                                                                                                                                                                                                                              |

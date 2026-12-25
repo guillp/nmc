@@ -38,6 +38,7 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
             let text = serde_json::to_string_pretty(&locked.lock)?;
             util::atomic_write(&locked.root.join(Project::LOCK), text.as_bytes())?;
         }
+        println!("\nNext: run `nmc extract` to extract the downloaded archives.");
         return Ok(());
     }
 
@@ -50,7 +51,9 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     }
     let targets = collect_from_manifest(&project, &client, &game)?;
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
-    execute(&args, &client, &game, &downloads_dir, targets)
+    execute(&args, &client, &game, &downloads_dir, targets)?;
+    println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
+    Ok(())
 }
 
 /// Record archive paths and checksums for files that are now on disk, so a
