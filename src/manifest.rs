@@ -13,10 +13,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_false(value: &bool) -> bool {
     !*value
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
@@ -62,7 +64,7 @@ impl FileOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectInfo {
     pub name: String,
-    /// NexusMods game domain, e.g. `baldursgate3`.
+    /// `NexusMods` game domain, e.g. `baldursgate3`.
     pub game: String,
     /// Directory archives are extracted into (relative to the project root
     /// unless absolute). Defaults to `mods`.
@@ -398,14 +400,14 @@ add_level = "Data"
 ignore = ["path/*"]
 "#;
         let manifest: Manifest = toml::from_str(text).unwrap();
-        let options = manifest.file_options(122054);
+        let options = manifest.file_options(122_054);
         assert_eq!(options.strip_levels, 1);
         assert_eq!(options.add_level.as_deref(), Some("Data"));
         assert_eq!(options.ignore, vec!["path/*"]);
         // Unknown file ids fall back to defaults.
         assert_eq!(manifest.file_options(999).strip_levels, 0);
         assert!(manifest.file_options(999).add_level.is_none());
-        assert!(manifest.file_options(999).ignore.is_empty());
+        assert_eq!(manifest.file_options(999).ignore, [] as [String; 0]);
     }
 
     #[test]
@@ -424,10 +426,10 @@ ignore = ["docs/*"]
 "#;
         let manifest: Manifest = toml::from_str(text).unwrap();
         // The per-file table is stored untouched...
-        assert_eq!(manifest.file_options(122054).ignore, vec!["docs/*"]);
+        assert_eq!(manifest.file_options(122_054).ignore, vec!["docs/*"]);
         // ...but the effective options also carry the project-wide patterns.
         assert_eq!(
-            manifest.effective_file_options(122054).ignore,
+            manifest.effective_file_options(122_054).ignore,
             vec!["docs/*", "info.json", "*.log"]
         );
         // Files with no per-file table still get them.

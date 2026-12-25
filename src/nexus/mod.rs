@@ -1,4 +1,4 @@
-//! A thin blocking client for the NexusMods APIs.
+//! A thin blocking client for the `NexusMods` APIs.
 //!
 //! * The **v2 GraphQL API** is used for mod metadata, file lists, game ids and
 //!   collections.
@@ -29,7 +29,10 @@ use reqwest::blocking::Client as HttpClient;
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
-use models::*;
+use models::{
+    CollectionManifest, CollectionModEntry, DownloadLink, GameInfo, ModFile, ModFilesResponse,
+    ModInfo, UserInfo,
+};
 
 pub const DEFAULT_BASE: &str = "https://api.nexusmods.com/v1";
 pub const DEFAULT_GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
@@ -271,7 +274,7 @@ impl NexusClient {
         &self,
         operation: &str,
         query: &str,
-        variables: serde_json::Value,
+        variables: &serde_json::Value,
     ) -> Result<T> {
         let body = serde_json::json!({ "query": query, "variables": variables });
         crate::vlog!("POST {} (query `{operation}`)", self.graphql_url);
@@ -403,13 +406,13 @@ impl NexusClient {
         let data: graphql::ModData = self.graphql(
             "mod",
             graphql::MOD_QUERY,
-            serde_json::json!({ "modId": mod_id, "gameId": game_id }),
+            &serde_json::json!({ "modId": mod_id, "gameId": game_id }),
         )?;
         let info = data
             .mod_
             .ok_or_else(|| Error::NotFound(format!("mod {mod_id}")))?;
         let info = ModInfo {
-            mod_id: info.mod_id.max(0) as u64,
+            mod_id: info.mod_id.max(0).cast_unsigned(),
             name: info.name,
             version: info.version,
             author: info.author,
@@ -442,13 +445,13 @@ impl NexusClient {
         let data: graphql::ModFilesData = self.graphql(
             "modFiles",
             graphql::MOD_FILES_QUERY,
-            serde_json::json!({ "modId": mod_id, "gameId": game_id }),
+            &serde_json::json!({ "modId": mod_id, "gameId": game_id }),
         )?;
         let files = data
             .mod_files
             .into_iter()
             .map(|file| ModFile {
-                file_id: file.file_id.max(0) as u64,
+                file_id: file.file_id.max(0).cast_unsigned(),
                 name: file.name,
                 version: file.version,
                 category_id: None,
@@ -505,7 +508,7 @@ impl NexusClient {
         let data: graphql::CollectionData = self.graphql(
             "collection",
             graphql::COLLECTION_QUERY,
-            serde_json::json!({ "slug": slug }),
+            &serde_json::json!({ "slug": slug }),
         )?;
 
         let collection = data
@@ -531,8 +534,8 @@ impl NexusClient {
                     .and_then(|mod_ref| mod_ref.version.clone())
                     .or_else(|| file.version.clone());
                 CollectionModEntry {
-                    mod_id: file.mod_id.max(0) as u64,
-                    file_id: Some(file.file_id.max(0) as u64),
+                    mod_id: file.mod_id.max(0).cast_unsigned(),
+                    file_id: Some(file.file_id.max(0).cast_unsigned()),
                     name,
                     version,
                     optional: entry.optional,
@@ -547,7 +550,7 @@ impl NexusClient {
             slug: collection.slug,
             name: Some(collection.name),
             game: collection.game.map(|game| game.domain_name),
-            revision: revision.revision_number.max(0) as u64,
+            revision: revision.revision_number.max(0).cast_unsigned(),
             mods,
         })
     }
@@ -621,7 +624,7 @@ impl NexusClient {
         if let Some(id) = self
             .game_ids
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(domain)
         {
             return Ok(*id);
@@ -629,16 +632,17 @@ impl NexusClient {
         let data: graphql::GameData = self.graphql(
             "game",
             graphql::GAME_QUERY,
-            serde_json::json!({ "domain": domain }),
+            &serde_json::json!({ "domain": domain }),
         )?;
         let id = data
             .game
             .ok_or_else(|| Error::NotFound(format!("game `{domain}`")))?
             .id
-            .max(0) as u64;
+            .max(0)
+            .cast_unsigned();
         self.game_ids
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(domain.to_string(), id);
         Ok(id)
     }
@@ -711,13 +715,13 @@ impl NexusClient {
         }
         // Serialize the first probe so concurrent downloads do not all hit the
         // API endpoint before its availability is known.
-        let _probe = self
+        let probe = self
             .api_probe
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match self.api_downloads_available() {
             Some(false) => {
-                drop(_probe);
+                drop(probe);
                 return self.web_download_url_for(
                     game,
                     file_id,
@@ -725,7 +729,7 @@ impl NexusClient {
                 );
             }
             Some(true) => {
-                drop(_probe);
+                drop(probe);
                 return self.api_download_url(game, mod_id, file_id);
             }
             None => {}
@@ -736,7 +740,7 @@ impl NexusClient {
             Err(error) if is_auth_error(error) => self.set_api_downloads_available(false),
             Err(_) => {}
         }
-        drop(_probe);
+        drop(probe);
         self.finish_download_url(game, file_id, result)
     }
 
@@ -782,14 +786,14 @@ impl NexusClient {
         *self
             .api_downloads
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn set_api_downloads_available(&self, available: bool) {
         *self
             .api_downloads
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(available);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(available);
     }
 
     fn web_download_url_for(
@@ -807,7 +811,7 @@ impl NexusClient {
     /// Stream a URL to `dest`, reporting progress to `progress` when given.
     ///
     /// When `via_web` is set, the browser User-Agent is used and the session
-    /// cookie is sent only to the exact NexusMods web origin, never to a CDN.
+    /// cookie is sent only to the exact `NexusMods` web origin, never to a CDN.
     pub fn download_to(
         &self,
         url: &str,
@@ -896,7 +900,7 @@ fn create_temp_file(parent: &Dir) -> Result<(String, cap_std::fs::File)> {
         options.write(true).create_new(true);
         match parent.open_with(&name, &options) {
             Ok(file) => return Ok((name, file)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
         }
     }
@@ -904,6 +908,7 @@ fn create_temp_file(parent: &Dir) -> Result<(String, cap_std::fs::File)> {
 }
 
 /// Stream `response` into `file`, returning the number of bytes written.
+#[allow(clippy::large_stack_arrays)]
 fn write_body(
     response: &mut reqwest::blocking::Response,
     file: &mut cap_std::fs::File,
@@ -931,7 +936,7 @@ fn write_body(
 fn is_auth_error(error: &anyhow::Error) -> bool {
     matches!(
         error.downcast_ref::<Error>(),
-        Some(Error::PremiumRequired) | Some(Error::Api { status: 401, .. })
+        Some(Error::PremiumRequired | Error::Api { status: 401, .. })
     )
 }
 
@@ -970,10 +975,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let client = NexusClient::new(Some("key".into()), None)
             .unwrap()
-            .with_cache(
-                dir.path().to_path_buf(),
-                std::time::Duration::from_secs(3600),
-            );
+            .with_cache(dir.path().to_path_buf(), Duration::from_secs(3600));
         let expected = vec![
             GameInfo {
                 name: Some("Baldur's Gate 3".into()),
@@ -996,10 +998,9 @@ mod tests {
         assert_eq!(first[0].domain_name, "baldursgate3");
         drop(client);
 
-        let offline = NexusClient::new(None, None).unwrap().with_cache(
-            dir.path().to_path_buf(),
-            std::time::Duration::from_secs(3600),
-        );
+        let offline = NexusClient::new(None, None)
+            .unwrap()
+            .with_cache(dir.path().to_path_buf(), Duration::from_secs(3600));
         let second = offline
             .games_with(|| panic!("cached games should not fetch online"))
             .unwrap();

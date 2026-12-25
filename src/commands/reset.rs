@@ -45,7 +45,7 @@ mod tests {
     #[test]
     fn reset_clears_extraction_options() {
         let dir = tempfile::tempdir().unwrap();
-        let mut project = Project {
+        let project = Project {
             root: dir.path().to_path_buf(),
             manifest: Manifest {
                 project: ProjectInfo {
@@ -73,7 +73,7 @@ mod tests {
 
         let loaded = Project::load_at(dir.path()).unwrap();
         assert!(loaded.manifest.files.is_empty());
-        assert!(loaded.manifest.project.ignore_files.is_empty());
+        assert_eq!(loaded.manifest.project.ignore_files, [] as [String; 0]);
         assert!(loaded.manifest.project.target.is_none());
     }
 }

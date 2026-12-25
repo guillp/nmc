@@ -315,7 +315,7 @@ file_ids = [10]
         use std::io::Write;
         let file = std::fs::File::create(downloads.join("mod.zip")).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options: zip::write::SimpleFileOptions = Default::default();
+        let options = zip::write::SimpleFileOptions::default();
         for name in ["Data/file10.txt", "Data/foo.esp", "Data/file2.txt"] {
             writer.start_file(name, options).unwrap();
             writer.write_all(b"x").unwrap();
@@ -540,6 +540,7 @@ fn nested_manifest_does_not_use_an_ancestor_lock() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn unpinned_configuration_requires_trustworthy_file_identity() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

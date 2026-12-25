@@ -9,6 +9,7 @@ use crate::completion;
 use crate::error::Result;
 
 #[derive(Parser, Debug)]
+#[allow(clippy::struct_excessive_bools)]
 #[command(
     name = "nmc",
     version,
@@ -83,6 +84,7 @@ pub enum Command {
 }
 
 #[derive(Args, Debug)]
+#[allow(clippy::doc_markdown)]
 pub struct InitArgs {
     /// Directory to initialize (defaults to the project path)
     #[arg(value_name = "PATH")]
@@ -145,6 +147,7 @@ pub struct ShowArgs {
 }
 
 #[derive(Args, Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct FilesArgs {
     #[command(subcommand)]
     pub command: Option<FilesCommand>,
@@ -268,6 +271,7 @@ pub struct ConfigArgs {
 }
 
 #[derive(Subcommand, Debug)]
+#[allow(clippy::doc_markdown)]
 pub enum ConfigCommand {
     /// Store a NexusMods API key in the global config
     SetKey {

@@ -53,6 +53,20 @@ Push a tag like `v0.2.0` to build binaries for all targets, publish a GitHub rel
 with checksums, and (for non-prerelease tags) publish the crate to crates.io.
 Tags containing `-` (e.g. `v0.2.0-rc.1`) produce prereleases and skip crates.io.
 
+## Development
+
+Run the local checks with:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets
+cargo test --locked --all-targets
+```
+
+[`Cargo.toml`](Cargo.toml) forbids unsafe code and denies Rust warnings, standard and pedantic
+Clippy lints, and Cargo lints. Targeted allowances cover intentional design and framework
+requirements. Duplicate transitive crate versions are allowed.
+
 ## Configure
 
 An API key is optional.

@@ -81,6 +81,7 @@ fn private_backup_dir(root: &Path) -> Result<tempfile::TempDir> {
     Ok(builder.tempdir_in(root)?)
 }
 
+#[allow(clippy::too_many_lines)]
 pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
     let dir = args.path.unwrap_or_else(|| project_path.to_path_buf());
     let root = std::path::absolute(&dir)?;
@@ -96,20 +97,20 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
     let lock_path = root.join(Project::LOCK);
 
     let name = args.name.unwrap_or_else(|| {
-        root.file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "modpack".to_string())
+        root.file_name().map_or_else(
+            || "modpack".to_string(),
+            |name| name.to_string_lossy().to_string(),
+        )
     });
 
-    let game = match args.game {
-        Some(game) => game,
-        None => {
-            let answer = util::prompt("NexusMods game domain (e.g. baldursgate3): ")?;
-            if answer.is_empty() {
-                bail!("a game domain is required");
-            }
-            answer
+    let game = if let Some(game) = args.game {
+        game
+    } else {
+        let answer = util::prompt("NexusMods game domain (e.g. baldursgate3): ")?;
+        if answer.is_empty() {
+            bail!("a game domain is required");
         }
+        answer
     };
     util::validate_game_domain(&game)?;
 

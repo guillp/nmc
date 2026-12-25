@@ -54,8 +54,7 @@ fn project_start() -> PathBuf {
         if arg == "-C" || arg == "--project" {
             return args
                 .next()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
+                .map_or_else(|| PathBuf::from("."), PathBuf::from);
         }
         let Some(text) = arg.to_str() else {
             continue;

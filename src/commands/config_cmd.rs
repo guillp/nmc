@@ -8,6 +8,7 @@ use crate::config::{COOKIES_ENV, Config};
 use crate::nexus::NexusClient;
 use crate::util;
 
+#[allow(clippy::too_many_lines)]
 pub fn run(args: ConfigArgs) -> Result<()> {
     match args.command {
         ConfigCommand::SetKey { key, no_check } => {
@@ -109,11 +110,12 @@ pub fn run(args: ConfigArgs) -> Result<()> {
                 print_api_key_not_set();
             }
             if has_cookie {
-                match client.check_cookie()? {
-                    true => util::print_success("Session cookie is valid (signed in)."),
-                    false => bail!(
+                if client.check_cookie()? {
+                    util::print_success("Session cookie is valid (signed in).");
+                } else {
+                    bail!(
                         "the session cookie was rejected — www.nexusmods.com did not sign the session in"
-                    ),
+                    )
                 }
             } else {
                 print_cookie_not_set();
@@ -135,17 +137,16 @@ fn print_cookie_not_set() {
 /// Take a secret from the argument, or read it from stdin when omitted so it
 /// does not end up in shell history or the process list.
 fn read_secret(value: Option<String>, prompt: &str, empty_message: &str) -> Result<String> {
-    let raw = match value {
-        Some(value) => value,
-        None => {
-            use std::io::IsTerminal;
-            if std::io::stdin().is_terminal() {
-                rpassword::prompt_password(prompt)?
-            } else {
-                let mut text = String::new();
-                std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
-                text
-            }
+    let raw = if let Some(value) = value {
+        value
+    } else {
+        use std::io::IsTerminal;
+        if std::io::stdin().is_terminal() {
+            rpassword::prompt_password(prompt)?
+        } else {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+            text
         }
     };
     let secret = raw.trim().to_string();
