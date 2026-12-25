@@ -398,7 +398,7 @@ add_level = "Data"
 ignore = ["path/*"]
 "#;
         let manifest: Manifest = toml::from_str(text).unwrap();
-        let options = manifest.file_options(122054);
+        let options = manifest.file_options(122_054);
         assert_eq!(options.strip_levels, 1);
         assert_eq!(options.add_level.as_deref(), Some("Data"));
         assert_eq!(options.ignore, vec!["path/*"]);
@@ -424,10 +424,10 @@ ignore = ["docs/*"]
 "#;
         let manifest: Manifest = toml::from_str(text).unwrap();
         // The per-file table is stored untouched...
-        assert_eq!(manifest.file_options(122054).ignore, vec!["docs/*"]);
+        assert_eq!(manifest.file_options(122_054).ignore, vec!["docs/*"]);
         // ...but the effective options also carry the project-wide patterns.
         assert_eq!(
-            manifest.effective_file_options(122054).ignore,
+            manifest.effective_file_options(122_054).ignore,
             vec!["docs/*", "info.json", "*.log"]
         );
         // Files with no per-file table still get them.

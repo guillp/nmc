@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.95"
 description = "nmc — a package manager for NexusMods mods and collections"
 license = "Apache-2.0"
+repository = "https://github.com/guillp/nmc"
+keywords = ["nexusmods", "mod-manager", "cli", "gaming"]
+categories = ["command-line-utilities"]
 
 [[bin]]
 name = "nmc"
@@ -44,3 +47,23 @@ zip = { version = "9.0.0", default-features = false, features = [
     "bzip2",
     "lzma",
 ] }
+
+[lints.rust]
+warnings = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_qualifications = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+multiple_crate_versions = "allow"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+default_trait_access = "deny"
+needless_raw_string_hashes = "deny"
+uninlined_format_args = "deny"
+unreadable_literal = "deny"
+unnested_or_patterns = "deny"
+redundant_else = "deny"
+needless_pass_by_ref_mut = "deny"
+redundant_pub_crate = "deny"

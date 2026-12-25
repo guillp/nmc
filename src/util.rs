@@ -123,13 +123,12 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
                         Ordering::Equal => continue,
                         other => return other,
                     }
-                } else {
-                    ai.next();
-                    bi.next();
-                    match ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase()) {
-                        Ordering::Equal => continue,
-                        other => return other,
-                    }
+                }
+                ai.next();
+                bi.next();
+                match ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase()) {
+                    Ordering::Equal => continue,
+                    other => return other,
                 }
             }
         }

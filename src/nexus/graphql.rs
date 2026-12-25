@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Deserializer};
 
-pub const COLLECTION_QUERY: &str = r#"
+pub const COLLECTION_QUERY: &str = r"
 query Collection($slug: String!) {
   collection(slug: $slug) {
     id
@@ -40,9 +40,9 @@ query Collection($slug: String!) {
     }
   }
 }
-"#;
+";
 
-pub const GAME_QUERY: &str = r#"
+pub const GAME_QUERY: &str = r"
 query Game($domain: String!) {
   game(domainName: $domain) {
     id
@@ -50,9 +50,9 @@ query Game($domain: String!) {
     domainName
   }
 }
-"#;
+";
 
-pub const MOD_QUERY: &str = r#"
+pub const MOD_QUERY: &str = r"
 query Mod($modId: ID!, $gameId: ID!) {
   mod(modId: $modId, gameId: $gameId) {
     modId
@@ -65,9 +65,9 @@ query Mod($modId: ID!, $gameId: ID!) {
     status
   }
 }
-"#;
+";
 
-pub const MOD_FILES_QUERY: &str = r#"
+pub const MOD_FILES_QUERY: &str = r"
 query ModFiles($modId: ID!, $gameId: ID!) {
   modFiles(modId: $modId, gameId: $gameId) {
     fileId
@@ -82,7 +82,7 @@ query ModFiles($modId: ID!, $gameId: ID!) {
     date
   }
 }
-"#;
+";
 
 /// The envelope every GraphQL response uses.
 #[derive(Debug, Deserialize)]

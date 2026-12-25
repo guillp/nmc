@@ -30,7 +30,7 @@ pub fn run(args: OrderArgs, project_path: &Path) -> Result<()> {
     let to = mods
         .iter()
         .position(|entry| entry.id == other_mod_id)
-        .ok_or_else(|| anyhow!("mod {} is not part of this project", other_mod_id))?;
+        .ok_or_else(|| anyhow!("mod {other_mod_id} is not part of this project"))?;
     let insert_at = match position {
         Position::Before => to,
         Position::After => to + 1,

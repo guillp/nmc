@@ -152,7 +152,8 @@ fn execute(
         .map(|(mod_id, file)| is_cached(downloads_dir, *mod_id, file, args.force))
         .collect::<Result<_>>()?;
     let already_present = cached.iter().filter(|cached| **cached).count();
-    let files_total = (files.len() - already_present) as u64;
+    let files_remaining = files.len() - already_present;
+    let files_total = files_remaining as u64;
     let total_bytes: u64 = files
         .iter()
         .zip(&cached)
@@ -161,7 +162,7 @@ fn execute(
         .sum();
     crate::vlog!(
         "downloading {} ({} already present), {} total",
-        util::pluralize(files_total as usize, "file", "files"),
+        util::pluralize(files_remaining, "file", "files"),
         already_present,
         util::human_size(total_bytes)
     );

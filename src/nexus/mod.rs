@@ -409,7 +409,7 @@ impl NexusClient {
             .mod_
             .ok_or_else(|| Error::NotFound(format!("mod {mod_id}")))?;
         let info = ModInfo {
-            mod_id: info.mod_id.max(0) as u64,
+            mod_id: info.mod_id.max(0).cast_unsigned(),
             name: info.name,
             version: info.version,
             author: info.author,
@@ -448,7 +448,7 @@ impl NexusClient {
             .mod_files
             .into_iter()
             .map(|file| ModFile {
-                file_id: file.file_id.max(0) as u64,
+                file_id: file.file_id.max(0).cast_unsigned(),
                 name: file.name,
                 version: file.version,
                 category_id: None,
@@ -531,8 +531,8 @@ impl NexusClient {
                     .and_then(|mod_ref| mod_ref.version.clone())
                     .or_else(|| file.version.clone());
                 CollectionModEntry {
-                    mod_id: file.mod_id.max(0) as u64,
-                    file_id: Some(file.file_id.max(0) as u64),
+                    mod_id: file.mod_id.max(0).cast_unsigned(),
+                    file_id: Some(file.file_id.max(0).cast_unsigned()),
                     name,
                     version,
                     optional: entry.optional,
@@ -547,7 +547,7 @@ impl NexusClient {
             slug: collection.slug,
             name: Some(collection.name),
             game: collection.game.map(|game| game.domain_name),
-            revision: revision.revision_number.max(0) as u64,
+            revision: revision.revision_number.max(0).cast_unsigned(),
             mods,
         })
     }
@@ -635,7 +635,8 @@ impl NexusClient {
             .game
             .ok_or_else(|| Error::NotFound(format!("game `{domain}`")))?
             .id
-            .max(0) as u64;
+            .max(0)
+            .cast_unsigned();
         self.game_ids
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -931,7 +932,7 @@ fn write_body(
 fn is_auth_error(error: &anyhow::Error) -> bool {
     matches!(
         error.downcast_ref::<Error>(),
-        Some(Error::PremiumRequired) | Some(Error::Api { status: 401, .. })
+        Some(Error::PremiumRequired | Error::Api { status: 401, .. })
     )
 }
 
@@ -970,10 +971,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let client = NexusClient::new(Some("key".into()), None)
             .unwrap()
-            .with_cache(
-                dir.path().to_path_buf(),
-                std::time::Duration::from_secs(3600),
-            );
+            .with_cache(dir.path().to_path_buf(), Duration::from_secs(3600));
         let expected = vec![
             GameInfo {
                 name: Some("Baldur's Gate 3".into()),
@@ -996,10 +994,9 @@ mod tests {
         assert_eq!(first[0].domain_name, "baldursgate3");
         drop(client);
 
-        let offline = NexusClient::new(None, None).unwrap().with_cache(
-            dir.path().to_path_buf(),
-            std::time::Duration::from_secs(3600),
-        );
+        let offline = NexusClient::new(None, None)
+            .unwrap()
+            .with_cache(dir.path().to_path_buf(), Duration::from_secs(3600));
         let second = offline
             .games_with(|| panic!("cached games should not fetch online"))
             .unwrap();

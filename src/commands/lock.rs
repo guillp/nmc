@@ -199,7 +199,7 @@ pub fn build_lock(
 }
 
 /// The on-disk size of an archive, falling back to the size the API reported.
-fn archive_size(path: &std::path::Path, file: &ResolvedFile) -> u64 {
+fn archive_size(path: &Path, file: &ResolvedFile) -> u64 {
     std::fs::metadata(path)
         .map(|meta| meta.len())
         .unwrap_or_else(|_| file.size.unwrap_or(0))

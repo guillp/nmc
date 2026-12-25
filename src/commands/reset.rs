@@ -45,7 +45,7 @@ mod tests {
     #[test]
     fn reset_clears_extraction_options() {
         let dir = tempfile::tempdir().unwrap();
-        let mut project = Project {
+        let project = Project {
             root: dir.path().to_path_buf(),
             manifest: Manifest {
                 project: ProjectInfo {

@@ -185,7 +185,7 @@ pub fn extract(path: &Path, dest: &Path, options: &FileOptions) -> Result<()> {
             continue;
         };
         let parent = ensure_directories(&root, relative.parent().unwrap_or_else(|| Path::new("")))
-            .with_context(|| format!("failed to create parent for {}", name))?;
+            .with_context(|| format!("failed to create parent for {name}"))?;
         let mut file = create_file_without_following(&parent, file_name)
             .with_context(|| format!("failed to create {} in {}", name, dest.display()))?;
         archive.read_to(&entry, &mut file).with_context(|| {
@@ -284,7 +284,7 @@ mod tests {
 
         let file = File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options: zip::write::SimpleFileOptions = Default::default();
+        let options = zip::write::SimpleFileOptions::default();
         for (name, data) in files {
             writer.start_file(*name, options).unwrap();
             writer.write_all(data).unwrap();
@@ -335,7 +335,7 @@ mod tests {
         {
             let file = File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(file);
-            let options: zip::write::SimpleFileOptions = Default::default();
+            let options = zip::write::SimpleFileOptions::default();
             for name in [
                 "Wrapper/Data/keep.esp",
                 "Wrapper/Data/skip.txt",
@@ -372,7 +372,7 @@ mod tests {
         {
             let file = File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(file);
-            let options: zip::write::SimpleFileOptions = Default::default();
+            let options = zip::write::SimpleFileOptions::default();
             for name in ["Wrapper/Data/a.esp", "Wrapper/readme.md"] {
                 writer.start_file(name, options).unwrap();
                 writer.write_all(b"x").unwrap();
@@ -473,7 +473,7 @@ mod tests {
         {
             let file = File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(file);
-            let options: zip::write::SimpleFileOptions = Default::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("Data/foo.esp", options).unwrap();
             writer.write_all(b"hello").unwrap();
             writer.start_file("Data/sub/bar.txt", options).unwrap();

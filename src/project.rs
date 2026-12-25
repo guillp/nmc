@@ -146,7 +146,7 @@ impl Project {
         }
     }
 
-    pub fn save_manifest(&mut self) -> Result<()> {
+    pub fn save_manifest(&self) -> Result<()> {
         // Keep the previous lock for checksum history. Its older digest makes
         // lock-driven commands reject it if this manifest write succeeds.
         let text = toml::to_string_pretty(&self.manifest)?;
@@ -307,7 +307,7 @@ mod tests {
         let manifest: Manifest =
             toml::from_str("[project]\nname = \"test\"\ngame = \"game\"\n").unwrap();
         let lock = lock_with_digest(manifest.digest().unwrap());
-        let mut project = Project {
+        let project = Project {
             root: dir.path().to_path_buf(),
             manifest,
             lock: Some(lock.clone()),

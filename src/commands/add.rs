@@ -194,7 +194,7 @@ pub fn print_removed(removed: &[(u64, Option<String>)]) {
 /// This is what makes `nmc add <collection>` and `nmc update` reproduce the
 /// collection author's intended load order: mods later in the collection are
 /// extracted later and therefore win file conflicts.
-pub(crate) fn reorder_collection_mods(mods: &mut Vec<ModEntry>, ordered_ids: &[u64]) {
+pub fn reorder_collection_mods(mods: &mut Vec<ModEntry>, ordered_ids: &[u64]) {
     let wanted: HashSet<u64> = ordered_ids.iter().copied().collect();
     // The positions the collection's mods currently occupy, in manifest order.
     let placed: Vec<(usize, u64)> = mods

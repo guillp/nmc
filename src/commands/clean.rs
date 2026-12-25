@@ -232,6 +232,7 @@ fn prune_empty_dirs(dir: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::FileOptions;
 
     #[test]
     fn keep_archive_includes_its_metadata_sidecar() {
@@ -356,7 +357,7 @@ mod tests {
                         size: None,
                         blake3: None,
                         archive: None,
-                        options: Default::default(),
+                        options: FileOptions::default(),
                     }],
                 }],
                 conflicts: Vec::new(),
@@ -420,7 +421,7 @@ mod tests {
                             size: None,
                             blake3: None,
                             archive: Some(".nmc/downloads/125/1-a.zip".into()),
-                            options: Default::default(),
+                            options: FileOptions::default(),
                         },
                         LockedFile {
                             file_id: 2,
@@ -431,7 +432,7 @@ mod tests {
                             size: None,
                             blake3: None,
                             archive: None,
-                            options: Default::default(),
+                            options: FileOptions::default(),
                         },
                     ],
                 }],

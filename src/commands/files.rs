@@ -82,7 +82,7 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
             }
         }
     }
-    crate::util::page(&out)
+    util::page(&out)
 }
 
 /// List the folders produced by every mod's archives as one flat, naturally
@@ -497,7 +497,7 @@ fn validate_strip_levels(entries: &[String], levels: u32) -> Result<()> {
     if shallowest <= levels as usize {
         bail!(
             "strip_levels = {levels} is too deep: the archive has entries only {} deep",
-            crate::util::pluralize(shallowest, "level", "levels")
+            util::pluralize(shallowest, "level", "levels")
         );
     }
     Ok(())
@@ -632,7 +632,7 @@ mod tests {
         {
             let file = std::fs::File::create(&outside).unwrap();
             let mut writer = zip::ZipWriter::new(file);
-            let options: zip::write::SimpleFileOptions = Default::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("Data/foo.esp", options).unwrap();
             writer.write_all(b"x").unwrap();
             writer.finish().unwrap();
