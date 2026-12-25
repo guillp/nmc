@@ -32,6 +32,7 @@ pub fn run(project_path: &Path) -> Result<()> {
         crate::util::pluralize(mods, "mod", "mods"),
         crate::util::pluralize(collections, "collection", "collections")
     );
+    println!("Cached downloads were kept.");
     Ok(())
 }
 

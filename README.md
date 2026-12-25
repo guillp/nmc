@@ -182,6 +182,11 @@ Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics 
 Downloads show a two-level progress view
 (overall + current file); pass `--no-progress` to turn it off.
 
+`nmc add` distinguishes new and updated entries and summarizes collection changes.
+`nmc reset` confirms that cached downloads are kept, `nmc show` includes the total
+mod count, and `nmc extract` reports the source mod count and whether the target
+was created, merged, or replaced.
+
 `nmc update` uses Unicode arrows on capable terminals and ASCII arrows otherwise;
 `--check` prints a summary of available updates. `nmc clean` uses a consistent
 `Nothing to clean.` message and sends cache-matching notes to stderr.
