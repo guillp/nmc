@@ -13,14 +13,25 @@ fn run(args: &[&str], cwd: &Path) -> std::process::Output {
         .expect("failed to run nmc")
 }
 
+fn complete(shell: &str, args: &[&str], cwd: &Path, index: usize) -> std::process::Output {
+    nmc()
+        .arg("--")
+        .args(args)
+        .current_dir(cwd)
+        .env("COMPLETE", shell)
+        .env("_CLAP_COMPLETE_INDEX", index.to_string())
+        .output()
+        .expect("failed to complete nmc arguments")
+}
+
 #[test]
 fn completions_are_generated_for_supported_shells() {
     let dir = tempfile::tempdir().unwrap();
 
     for (shell, marker) in [
-        ("bash", "complete -F _nmc"),
+        ("bash", "_clap_complete_nmc"),
         ("elvish", "edit:completion:arg-completer[nmc]"),
-        ("fish", "complete -c nmc"),
+        ("fish", "complete --keep-order --exclusive --command nmc"),
         ("powershell", "Register-ArgumentCompleter"),
         ("zsh", "#compdef nmc"),
     ] {
@@ -33,6 +44,7 @@ fn completions_are_generated_for_supported_shells() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("nmc"), "{shell}: {stdout}");
         assert!(stdout.contains(marker), "{shell}: {stdout}");
+        assert!(stdout.contains("COMPLETE"), "{shell}: {stdout}");
     }
 }
 
@@ -49,6 +61,178 @@ fn completions_reject_an_unsupported_shell() {
         stderr.contains("bash") && stderr.contains("zsh"),
         "{stderr}"
     );
+}
+
+fn write_completion_project(dir: &Path) {
+    std::fs::write(
+        dir.join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "baldursgate3"
+
+[[collections]]
+slug = "abc123"
+revision = 2
+name = "Example Collection"
+mod_order = [1234]
+
+[[mods]]
+id = 1234
+name = "Example Mod"
+direct = true
+file_ids = [42]
+
+[[mods]]
+id = 5678
+name = "Other Mod"
+direct = true
+file_ids = [99]
+
+[files.42]
+strip_levels = 1
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn dynamic_completions_include_static_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = complete("bash", &["nmc", ""], dir.path(), 1);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for command in ["init", "add", "remove", "files", "completions"] {
+        assert!(stdout.contains(command), "{command}: {stdout}");
+    }
+}
+
+#[test]
+fn dynamic_completions_use_project_targets_and_honor_project_path() {
+    let dir = tempfile::tempdir().unwrap();
+    write_completion_project(dir.path());
+
+    let output = complete("bash", &["nmc", "remove", ""], dir.path(), 2);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for target in ["1234", "5678", "abc123"] {
+        assert!(stdout.contains(target), "{target}: {stdout}");
+    }
+
+    let output = complete("bash", &["nmc", "remove", "12"], dir.path(), 2);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1234"), "{stdout}");
+    assert!(!stdout.contains("5678"), "{stdout}");
+    assert!(!stdout.contains("abc123"), "{stdout}");
+
+    let outside = tempfile::tempdir().unwrap();
+    let project = dir.path().to_string_lossy().into_owned();
+    let output = complete(
+        "bash",
+        &["nmc", "-C", &project, "remove", ""],
+        outside.path(),
+        4,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1234"), "{stdout}");
+    assert!(stdout.contains("abc123"), "{stdout}");
+}
+
+#[test]
+fn dynamic_completions_use_manifest_file_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    write_completion_project(dir.path());
+
+    let output = complete(
+        "fish",
+        &["nmc", "files", "1234", "--file", ""],
+        dir.path(),
+        4,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("42\tExample Mod"), "{stdout}");
+    assert!(stdout.contains("99\tOther Mod"), "{stdout}");
+}
+
+#[test]
+fn dynamic_completions_use_lock_only_file_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.lock"),
+        serde_json::to_string(&serde_json::json!({
+            "version": 1,
+            "generated_at": 0,
+            "game": "baldursgate3",
+            "mods": [{
+                "id": 1234,
+                "name": "Locked Mod",
+                "files": [{
+                    "file_id": 42,
+                    "name": "Main file",
+                    "file_name": "main.zip"
+                }]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let output = complete(
+        "fish",
+        &["nmc", "files", "1234", "--file", ""],
+        dir.path(),
+        4,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("42\tLocked Mod — Main file"), "{stdout}");
+}
+
+#[test]
+fn dynamic_game_completion_uses_the_current_project_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    write_completion_project(dir.path());
+
+    let output = nmc()
+        .arg("--")
+        .args(["nmc", "init", "--game", ""])
+        .current_dir(dir.path())
+        .env("COMPLETE", "fish")
+        .env("NMC_API_KEY", "")
+        .env("NEXUS_API_KEY", "")
+        .env("XDG_CONFIG_HOME", dir.path().join("config"))
+        .env("XDG_CACHE_HOME", dir.path().join("cache"))
+        .output()
+        .expect("failed to complete game domains");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("baldursgate3\tCurrent project"), "{stdout}");
 }
 
 #[test]

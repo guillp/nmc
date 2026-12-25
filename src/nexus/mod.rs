@@ -34,6 +34,10 @@ use models::*;
 pub const DEFAULT_BASE: &str = "https://api.nexusmods.com/v1";
 pub const DEFAULT_GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
 
+const GAMES_CACHE_KIND: &str = "list";
+const GAMES_CACHE_GAME: &str = "_games";
+const GAMES_CACHE_MOD_ID: u64 = 0;
+
 /// The website endpoint that mints a download URL for a signed-in user.
 pub const WEB_DOWNLOAD_URL: &str =
     "https://www.nexusmods.com/Core/Libs/Common/Managers/Downloads?GenerateDownloadUrl";
@@ -562,6 +566,46 @@ impl NexusClient {
             status: status.as_u16(),
             message,
         }
+    }
+
+    pub fn games(&self) -> Result<Vec<GameInfo>> {
+        if let Some(cache) = &self.cache
+            && !self.refresh
+            && let Some(games) =
+                cache.get::<Vec<GameInfo>>(GAMES_CACHE_KIND, GAMES_CACHE_GAME, GAMES_CACHE_MOD_ID)
+        {
+            return Ok(games);
+        }
+        if self.api_key.is_none() {
+            bail!("game catalog completion requires a NexusMods API key");
+        }
+        let url = format!("{}/games.json", self.base);
+        crate::vlog!("GET {url}");
+        let response = self
+            .request(Method::GET, &url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .with_context(|| format!("GET {url} failed"))?;
+        let status = response.status();
+        let body = response.text().unwrap_or_default();
+        if !status.is_success() {
+            return Err(self.api_error("GET", &url, status, &body).into());
+        }
+        let games: Vec<GameInfo> = serde_json::from_str(&body)
+            .with_context(|| format!("could not parse games from GET {url}"))?;
+        let games: Vec<GameInfo> = games
+            .into_iter()
+            .filter(|game| crate::util::validate_game_domain(&game.domain_name).is_ok())
+            .collect();
+        if let Some(cache) = &self.cache {
+            cache.put(
+                GAMES_CACHE_KIND,
+                GAMES_CACHE_GAME,
+                GAMES_CACHE_MOD_ID,
+                &games,
+            );
+        }
+        Ok(games)
     }
 
     /// The numeric game id for a game domain, cached for the process.
