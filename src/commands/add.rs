@@ -68,7 +68,10 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
 
             add_mod(&mut project, id, Some(info.name.clone()), file_ids);
             project.save_manifest()?;
-            println!("Added mod {id} ({})", crate::util::sanitize(&info.name));
+            crate::util::print_success(&format!(
+                "Added mod {id} ({})",
+                crate::util::sanitize(&info.name)
+            ));
         }
         Target::Collection { slug, .. } => {
             if !args.file.is_empty() || !args.file_ids.is_empty() {
@@ -90,11 +93,11 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                     .is_some_and(|collection| collection.include_optional);
             let outcome = sync_collection(&mut project, &manifest, include_optional)?;
             project.save_manifest()?;
-            println!(
+            crate::util::print_success(&format!(
                 "Added collection `{}` (revision {revision}) with {} mod(s)",
                 crate::util::sanitize(&slug),
                 outcome.mods
-            );
+            ));
             print_removed(&outcome.removed);
         }
     }
@@ -385,11 +388,11 @@ pub fn sync_collection(
     // result can still disagree with the collection; report that.
     reorder_collection_mods(&mut project.manifest.mods, &wanted_ids);
     if project.manifest.order_conflicts(&wanted_ids) {
-        let name = manifest.name.as_deref().unwrap_or(slug);
-        eprintln!(
-            "warning: keeping the `nmc order` placement of some mods in collection `{name}`, \
+        let name = crate::util::sanitize(manifest.name.as_deref().unwrap_or(slug));
+        crate::util::print_warning(&format!(
+            "keeping the `nmc order` placement of some mods in collection `{name}`, \
              which disagree with the order the collection defines"
-        );
+        ));
     }
 
     let mut distinct: Vec<u64> = wanted

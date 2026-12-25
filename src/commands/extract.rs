@@ -94,7 +94,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     if archives.is_empty() && target_existed && !args.clean {
         println!(
             "Extracted 0 archive(s) into {}",
-            util::sanitize(&target.display().to_string())
+            util::sanitize(&util::display_path(&project.root, &target))
         );
         return Ok(());
     }
@@ -119,11 +119,11 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
 
     replace_target(staging, &target, target_existed, target_permissions)?;
-    println!(
+    util::print_success(&format!(
         "Extracted {} archive(s) into {}",
         archives.len(),
-        util::sanitize(&target.display().to_string())
-    );
+        util::sanitize(&util::display_path(&project.root, &target))
+    ));
     Ok(())
 }
 
@@ -298,15 +298,15 @@ fn replace_target(
     let backup_path = backup.path().to_path_buf();
     if let Err(error) = make_owner_writable(backup.path()) {
         let _ = backup.keep();
-        eprintln!(
-            "warning: extraction succeeded but old target cleanup failed at {}; the backup was preserved: {error}",
+        util::print_warning(&format!(
+            "extraction succeeded but old target cleanup failed at {}; the backup was preserved: {error}",
             backup_path.display()
-        );
+        ));
     } else if let Err(error) = backup.close() {
-        eprintln!(
-            "warning: extraction succeeded but old target cleanup failed at {}: {error}",
+        util::print_warning(&format!(
+            "extraction succeeded but old target cleanup failed at {}: {error}",
             backup_path.display()
-        );
+        ));
     }
     Ok(())
 }

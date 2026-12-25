@@ -86,11 +86,11 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
         );
     } else {
         prune_empty_dirs(&downloads)?;
-        println!(
+        util::print_success(&format!(
             "Removed {} stale file(s), freeing {}",
             stale.len(),
             util::human_size(freed)
-        );
+        ));
     }
     Ok(())
 }

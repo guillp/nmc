@@ -199,13 +199,19 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
         };
     }
 
-    println!(
+    util::print_success(&format!(
         "Initialized nmc project `{}` for game `{}`",
         util::sanitize(&project.manifest.project.name),
         util::sanitize(&project.manifest.project.game)
+    ));
+    println!(
+        "  manifest: {}",
+        util::display_path(&project.root, &project.manifest_path())
     );
-    println!("  manifest: {}", project.manifest_path().display());
-    println!("  target:   {}", project.target_dir().display());
+    println!(
+        "  target:   {}",
+        util::display_path(&project.root, &project.target_dir())
+    );
     Ok(())
 }
 

@@ -77,11 +77,11 @@ fn warn_if_world_readable(path: &std::path::Path) {
         if let Ok(metadata) = std::fs::metadata(path)
             && metadata.permissions().mode() & 0o077 != 0
         {
-            eprintln!(
-                "warning: {} is readable by other users; run `chmod 600 {}` to protect your credentials",
+            util::print_warning(&format!(
+                "{} is readable by other users; run `chmod 600 {}` to protect your credentials",
                 path.display(),
                 path.display()
-            );
+            ));
         }
     }
     #[cfg(not(unix))]

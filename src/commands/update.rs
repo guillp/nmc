@@ -72,11 +72,11 @@ pub fn run(args: UpdateArgs, project_path: &Path) -> Result<()> {
         project.save_manifest()?;
     }
     project.save_lock(&new_lock)?;
-    println!(
+    crate::util::print_success(&format!(
         "Lock file updated ({} mods, {} conflicts)",
         new_lock.mods.len(),
         new_lock.conflicts.len()
-    );
+    ));
     Ok(())
 }
 

@@ -24,13 +24,13 @@ pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
     project.save_lock(&lock)?;
 
     let file_count: usize = lock.mods.iter().map(|m| m.files.len()).sum();
-    println!(
+    util::print_success(&format!(
         "Wrote {} ({} mods, {} files, {} conflicts)",
-        util::sanitize(&project.lock_path().display().to_string()),
+        util::sanitize(&util::display_path(&project.root, &project.lock_path())),
         lock.mods.len(),
         file_count,
         lock.conflicts.len()
-    );
+    ));
     Ok(())
 }
 
@@ -181,8 +181,8 @@ pub fn build_lock(
         {
             new_lock.conflicts = old_lock.conflicts.clone();
         }
-        eprintln!(
-            "warning: conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts"
+        util::print_warning(
+            "conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts",
         );
     }
 

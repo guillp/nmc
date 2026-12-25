@@ -35,7 +35,7 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
     let _ = writeln!(
         out,
         "Target:  {}",
-        util::sanitize(&project.target_dir().display().to_string())
+        util::sanitize(&util::display_path(&project.root, &project.target_dir()))
     );
 
     if !project.manifest.collections.is_empty() {

@@ -26,10 +26,10 @@ pub fn run(project_path: &Path) -> Result<()> {
     project.save_manifest()?;
     project.invalidate_lock()?;
 
-    println!(
+    crate::util::print_success(&format!(
         "Reset project `{}` (removed {mods} mod(s) and {collections} collection(s))",
         project.manifest.project.name
-    );
+    ));
     Ok(())
 }
 
