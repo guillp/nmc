@@ -28,6 +28,17 @@ impl TestProject {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("project");
         std::fs::create_dir(&root).unwrap();
+        for directory in [
+            root.join("home"),
+            root.join("home/AppData/Roaming"),
+            root.join("home/AppData/Local"),
+            root.join("home/Library/Application Support"),
+            root.join("home/Library/Caches"),
+            root.join("config"),
+            root.join("cache"),
+        ] {
+            std::fs::create_dir_all(directory).unwrap();
+        }
         std::fs::write(root.join("nmc.toml"), MANIFEST).unwrap();
         std::fs::write(root.join("nmc.lock"), LOCK).unwrap();
         let scenario = prepare_synthetic_archives(&root);
@@ -42,6 +53,8 @@ impl TestProject {
             .current_dir(&self.root)
             .env("HOME", &home)
             .env("USERPROFILE", &home)
+            .env("APPDATA", home.join("AppData/Roaming"))
+            .env("LOCALAPPDATA", home.join("AppData/Local"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("HTTP_PROXY", "http://127.0.0.1:9")
@@ -62,15 +75,15 @@ impl TestProject {
 
     fn run_checked(&self, args: &[&str]) -> Output {
         let output = self.run(args);
-        assert_success(&output);
+        assert_success(&output, args);
         output
     }
 }
 
-fn assert_success(output: &Output) {
+fn assert_success(output: &Output, args: &[&str]) {
     assert!(
         output.status.success(),
-        "status: {}\nstdout:\n{}\nstderr:\n{}",
+        "nmc {args:?}\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
