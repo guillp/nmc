@@ -1,6 +1,16 @@
 # nmc — NexusMods CLI
 
-[![CI](https://github.com/guillp/nmc/actions/workflows/ci.yml/badge.svg)](https://github.com/guillp/nmc/actions/workflows/ci.yml)
+[![CI][ci-badge]][ci] [![Zensical docs][docs-badge]][docs] [![Rust 1.95+][rust-badge]][rust]
+[![Apache-2.0 license][license-badge]][license]
+
+[ci]: https://github.com/guillp/nmc/actions/workflows/ci.yml
+[ci-badge]: https://github.com/guillp/nmc/actions/workflows/ci.yml/badge.svg
+[docs]: docs/
+[docs-badge]: https://img.shields.io/badge/docs-Zensical-8A2BE2.svg
+[rust]: https://www.rust-lang.org/
+[rust-badge]: https://img.shields.io/badge/rust-1.95%2B-orange.svg?logo=rust
+[license]: https://github.com/guillp/nmc/blob/main/LICENSE
+[license-badge]: https://img.shields.io/badge/license-Apache--2.0-blue.svg
 
 `nmc` is a package manager for [NexusMods](https://www.nexusmods.com/) mods and collections.
 You declare the mods you want in a small manifest, and `nmc` resolves versions, downloads archives, records checksums,
