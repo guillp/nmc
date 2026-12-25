@@ -6,7 +6,7 @@
 [ci]: https://github.com/guillp/nmc/actions/workflows/ci.yml
 [ci-badge]: https://github.com/guillp/nmc/actions/workflows/ci.yml/badge.svg
 [docs]: docs/
-[docs-badge]: https://img.shields.io/badge/docs-Documentation-8A2BE2.svg
+[docs-badge]: https://img.shields.io/badge/docs-Zensical-8A2BE2.svg
 [rust]: https://www.rust-lang.org/
 [rust-badge]: https://img.shields.io/badge/rust-1.95%2B-orange.svg?logo=rust
 [license]: https://github.com/guillp/nmc/blob/main/LICENSE
