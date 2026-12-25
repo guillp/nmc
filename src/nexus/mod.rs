@@ -569,6 +569,10 @@ impl NexusClient {
     }
 
     pub fn games(&self) -> Result<Vec<GameInfo>> {
+        self.games_with(|| self.fetch_games())
+    }
+
+    fn games_with(&self, fetch: impl FnOnce() -> Result<Vec<GameInfo>>) -> Result<Vec<GameInfo>> {
         if let Some(cache) = &self.cache
             && !self.refresh
             && let Some(games) =
@@ -579,20 +583,7 @@ impl NexusClient {
         if self.api_key.is_none() {
             bail!("game catalog completion requires a NexusMods API key");
         }
-        let url = format!("{}/games.json", self.base);
-        crate::vlog!("GET {url}");
-        let response = self
-            .request(Method::GET, &url)
-            .timeout(Duration::from_secs(5))
-            .send()
-            .with_context(|| format!("GET {url} failed"))?;
-        let status = response.status();
-        let body = response.text().unwrap_or_default();
-        if !status.is_success() {
-            return Err(self.api_error("GET", &url, status, &body).into());
-        }
-        let games: Vec<GameInfo> = serde_json::from_str(&body)
-            .with_context(|| format!("could not parse games from GET {url}"))?;
+        let games = fetch()?;
         let games: Vec<GameInfo> = games
             .into_iter()
             .filter(|game| crate::util::validate_game_domain(&game.domain_name).is_ok())
@@ -606,6 +597,22 @@ impl NexusClient {
             );
         }
         Ok(games)
+    }
+
+    fn fetch_games(&self) -> Result<Vec<GameInfo>> {
+        let url = format!("{}/games.json", self.base);
+        crate::vlog!("GET {url}");
+        let response = self
+            .request(Method::GET, &url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .with_context(|| format!("GET {url} failed"))?;
+        let status = response.status();
+        let body = response.text().unwrap_or_default();
+        if !status.is_success() {
+            return Err(self.api_error("GET", &url, status, &body).into());
+        }
+        serde_json::from_str(&body).with_context(|| format!("could not parse games from GET {url}"))
     }
 
     /// The numeric game id for a game domain, cached for the process.
@@ -957,6 +964,49 @@ fn extract_message(body: &str, status: StatusCode) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_games_are_cached_for_offline_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = NexusClient::new(Some("key".into()), None)
+            .unwrap()
+            .with_cache(
+                dir.path().to_path_buf(),
+                std::time::Duration::from_secs(3600),
+            );
+        let expected = vec![
+            GameInfo {
+                name: Some("Baldur's Gate 3".into()),
+                domain_name: "baldursgate3".into(),
+            },
+            GameInfo {
+                name: None,
+                domain_name: "../invalid".into(),
+            },
+        ];
+        let calls = std::cell::Cell::new(0);
+        let first = client
+            .games_with(|| {
+                calls.set(calls.get() + 1);
+                Ok(expected.clone())
+            })
+            .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].domain_name, "baldursgate3");
+        drop(client);
+
+        let offline = NexusClient::new(None, None).unwrap().with_cache(
+            dir.path().to_path_buf(),
+            std::time::Duration::from_secs(3600),
+        );
+        let second = offline
+            .games_with(|| panic!("cached games should not fetch online"))
+            .unwrap();
+        assert_eq!(second.len(), first.len());
+        assert_eq!(second[0].domain_name, first[0].domain_name);
+        assert_eq!(second[0].name, first[0].name);
+    }
 
     #[test]
     fn api_redirects_stay_on_the_same_origin() {
