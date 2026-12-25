@@ -28,6 +28,13 @@ nmc config path
 Omit the value to use a hidden prompt or stdin.
 This avoids exposing secrets in shell history and the process list.
 `--no-check` saves without validation, which is useful offline but does not make rejected credentials work.
+Validation reports the account name and Premium status when available,
+and rejected credentials leave the existing file unchanged.
+With neither credential set, `config check` prints not-set messages and returns success;
+validation failures return a nonzero status.
+`config show` fully masks secrets of eight characters or fewer and otherwise shows only the first
+and last four characters.
+Cookie summaries also include the byte length.
 
 Environment variables take precedence over stored values:
 
@@ -37,13 +44,35 @@ Environment variables take precedence over stored values:
 | `NEXUS_API_KEY`     | Alternative API key variable.                      |
 | `NEXUSMODS_COOKIES` | Full NexusMods session cookie string.              |
 
-On Linux, the file is typically `~/.config/nmc/config.toml`. nmc creates it with owner-only permissions and warns
-if other local users can read it.
+The global file has two optional fields:
+
+```toml
+api_key = "<your-api-key>"
+cookies = "<your-full-cookie-string>"
+```
+
+Keep this file private and do not commit it.
+Saving credentials rewrites normalized TOML, so manual comments and formatting are not preserved.
+Environment variables override these stored values.
+
+| Platform | Global config file                              | Metadata cache              |
+| -------- | ----------------------------------------------- | --------------------------- |
+| Linux    | `~/.config/nmc/config.toml`                     | `~/.cache/nmc/mods`         |
+| macOS    | `~/Library/Application Support/nmc/config.toml` | `~/Library/Caches/nmc/mods` |
+| Windows  | `%APPDATA%\nmc\config.toml`                     | `%LOCALAPPDATA%\nmc\mods`   |
+
+On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` replace the default config and cache base directories when set.
+On Unix, nmc creates the global config with owner-only permissions and warns if other local users can read it.
+Repair permissive settings with `chmod 600 /path/to/config.toml`.
 
 !!! warning "Cookie scope"
 
     Cookies are sent only to `https://www.nexusmods.com` for session verification and applicable web downloads.
     HTTPS and approved hosts are enforced, and cross-origin redirects strip the cookie.
+
+A fully cached project with a current lock can run `nmc download` without credentials or network access.
+Public metadata reads also work without credentials;
+lock-driven downloads need credentials only when archives must be fetched.
 
 ## Project Files
 
@@ -77,8 +106,8 @@ that connect the two project files.
 
 ## Metadata Cache
 
-Mod metadata, file lists, game IDs, and collections are cached on disk for one hour.
-On Linux, the cache is typically under `~/.cache/nmc/mods`.
+Mod metadata, file lists, game IDs, and collections are cached on disk for one hour in the platform locations above.
+Cache writes are best-effort; unreadable, malformed, or expired entries are ignored and fetched again when needed.
 
 - Repeated resolution is faster and makes fewer API requests.
 - `--refresh` bypasses the cache for the current command.

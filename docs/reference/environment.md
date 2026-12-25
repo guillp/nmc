@@ -8,14 +8,16 @@ nmc keeps interactive output readable and redirected output suitable for logs, s
 
 ## Environment Variables
 
-| Variable            | Effect                                                             |
-| ------------------- | ------------------------------------------------------------------ |
-| `NMC_API_KEY`       | API key; takes precedence over `NEXUS_API_KEY` and the stored key. |
-| `NEXUS_API_KEY`     | Alternative API key variable.                                      |
-| `NEXUSMODS_COOKIES` | Session cookie; takes precedence over the stored cookie.           |
-| `PAGER`             | Pager for `show` and `files`; defaults to `less -R -F -X`.         |
-| `NO_COLOR`          | Disables color and Unicode status indicators when present.         |
-| `TERM`              | `TERM=dumb` disables terminal styling and hyperlinks.              |
+| Variable            | Effect                                                               |
+| ------------------- | -------------------------------------------------------------------- |
+| `NMC_API_KEY`       | API key; takes precedence over `NEXUS_API_KEY` and the stored key.   |
+| `NEXUS_API_KEY`     | Alternative API key variable.                                        |
+| `NEXUSMODS_COOKIES` | Session cookie; takes precedence over the stored cookie.             |
+| `XDG_CONFIG_HOME`   | Linux base directory for the global config; defaults to `~/.config`. |
+| `XDG_CACHE_HOME`    | Linux base directory for metadata cache; defaults to `~/.cache`.     |
+| `PAGER`             | Pager for `show` and `files`; defaults to `less -R -F -X`.           |
+| `NO_COLOR`          | Disables color and Unicode status indicators when present.           |
+| `TERM`              | `TERM=dumb` disables terminal styling and hyperlinks.                |
 
 Empty credential variables are ignored.
 Stored values are trimmed before use.
@@ -34,7 +36,8 @@ Use your CI provider's secret storage and mask the values in output.
 
 Successful command output goes to stdout.
 Warnings and errors go to stderr.
-Failures return a nonzero exit status, so command chains stop when needed:
+Help and version requests return `0`, runtime failures return `1`, and command-line usage errors return `2`.
+Nonzero statuses allow command chains to stop when needed:
 
 ```sh
 nmc lock && nmc extract
@@ -102,10 +105,16 @@ PAGER="less -R -F -X" nmc files --all
 nmc --no-pager files --all
 ```
 
-If a configured pager cannot start or exits unsuccessfully, nmc reports the error.
+An explicitly configured pager that cannot start reports an error,
+and every pager that exits unsuccessfully reports its status.
+If the default pager cannot start, nmc falls back to printing directly.
+`PAGER` is split into an executable and arguments directly, not through a shell; single quotes, double quotes,
+and backslash escapes are supported.
 `--no-pager` bypasses pager handling entirely.
 
-## Progress Bars
+## Parallelism and Progress
+
+### Progress Bars
 
 Downloads show overall and current-file progress on interactive terminals.
 Disable them for logs or to see per-file details:
@@ -115,3 +124,11 @@ nmc --no-progress download
 ```
 
 Cached files are excluded from progress totals so percentages and speeds reflect actual download work.
+
+### Worker Pool
+
+Metadata resolution and archive downloads use a bounded worker pool sized to half the available CPU cores,
+with a minimum of one worker.
+The `download` command schedules smallest-first, and result processing preserves the planned order.
+Lockfile hashing walks archives one at a time,
+while BLAKE3 can hash each individual archive in parallel across the pool.

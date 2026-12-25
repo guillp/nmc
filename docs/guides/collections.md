@@ -43,6 +43,7 @@ nmc files --conflicts
 `show` displays the current order.
 `files --conflicts` reads the lockfile and lists each shared path, its providers,
 and the winner without reading archives.
+The same mod providing a path from several of its own archives is counted once and is not a conflict.
 
 ## Override the Order
 
@@ -53,6 +54,8 @@ nmc order 1234 before 5678
 nmc order 1234 after 5678
 ```
 
+The position and reference mod are required together unless `--clear` is used.
+`--clear` cannot be combined with either positional argument.
 The command reports the new position and warns when the placement disagrees with a collection's intended order.
 This warning is intentional: nmc preserves your choice instead of silently reverting it.
 
@@ -73,8 +76,13 @@ Use nmc to remove a mod that belongs to a collection:
 nmc remove 1234
 ```
 
-nmc records the ID in `project.excluded_mods`, preventing later collection syncs from adding it again.
+For a collection-owned mod, nmc records the ID in `project.excluded_mods`,
+preventing later collection syncs from adding it again.
+Removing a direct mod does not create an exclusion.
+Explicitly adding the mod by ID marks it as direct and clears that exclusion;
+adding a collection does not override exclusions.
 Removing the entire collection also removes mods found only in that collection and reports how many were removed.
+Exclusions that no remaining collection can re-add are pruned when a collection is removed.
 
 Directly deleting a `[[mods]]` entry does not create this exclusion.
 Prefer `nmc remove` over manual editing for collection-owned mods.
@@ -88,7 +96,9 @@ nmc files --conflicts
 nmc extract
 ```
 
-The check reports available collection revisions and mod file changes without rewriting project files.
+The check reports collection revisions and, when a current lock is present,
+mod file changes without rewriting project files.
+Without a lock, mod file changes cannot be compared; see [Check for Updates](maintenance.md#check-for-updates).
 Applying the update synchronizes collections, rebuilds the lock, and preserves manual ordering choices.
 
 !!! warning "Review after major collection updates"

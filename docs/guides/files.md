@@ -7,6 +7,16 @@ icon: lucide/folder-cog
 nmc can inspect archives, normalize their paths, skip unwanted content,
 and extract them without allowing files to escape the target directory.
 
+## Supported Archives and Safety Limits
+
+nmc reads `.zip`, `.7z`, `.rar`, and the legacy formats supported by the pure-Rust `unarc-rs` crate.
+See [`unarc-rs`](https://github.com/guillp/unarc-rs) for the backend and its format details.
+No external `unrar`, `7z`, or other archive executable is required.
+Format detection uses file content (magic bytes) first and falls back to the filename extension.
+
+Each decompressed archive entry is limited to **16 GiB** to bound decompression-bomb allocations.
+Archives containing larger entries are rejected.
+
 ## Download and Inspect
 
 ```sh
@@ -26,6 +36,11 @@ nmc files --conflicts
 `--all` naturally sorts paths and includes the mod ID and name.
 `--folders` shows only the folder hierarchy, while `--tree` includes folders and files.
 `--conflicts` reads the lockfile rather than opening archives.
+A mod ID is required unless `--all` or `--conflicts` is used;
+those two options list every mod and do not accept a mod ID.
+`--tree` cannot be combined with `--all`, `--folders`, or `--conflicts`.
+`--conflicts` also cannot be combined with `--folders`.
+Default listings omit directory entries; `--folders` and `--tree` synthesize the hierarchy from file paths.
 
 Long output uses `$PAGER` when stdout is a terminal.
 Pass `--no-pager` to print directly.
@@ -52,6 +67,8 @@ The positional ID is the mod ID.
 
 `--strip-levels` and `--add-level` replace their previous values.
 Repeated `--ignore` options accumulate.
+`--clear` cannot be combined with `--strip-levels`, `--add-level`, or `--ignore`.
+A strip level that would remove every path is rejected.
 Returning every option to its default removes the file's entry from the manifest.
 
 !!! note "Options affect conflicts too"
@@ -71,6 +88,7 @@ ignore_files = ["*info.json", "*.log"]
 ```
 
 Patterns support `*` for any run of characters, including `/`, and `?` for one character.
+Other characters, including `[` and `]`, are literal; no additional glob syntax is interpreted.
 Matching happens after `strip_levels` is applied.
 
 - `*info.json` matches that filename at any depth.
@@ -110,6 +128,15 @@ Ensure enough free disk space for the staging copy when merging a large target.
 nmc extract --target /path/to/other-mods
 nmc extract --clean
 ```
+
+Existing target permissions are preserved.
+If a merge has no archives to extract, the existing target is left unchanged;
+`--clean` replaces the target even when the lock contains no archives. nmc refuses a final-component symlink
+and existing targets that are the filesystem root, contain the home directory, project, or cache,
+or are inside the project cache.
+Entry paths are normalized to forward slashes; absolute paths, `..` components,
+and colon-containing components are rejected.
+Extraction also refuses symlinks that could redirect writes outside the target.
 
 !!! warning "Checksum bypass is explicit"
 

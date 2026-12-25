@@ -16,6 +16,8 @@ It is deliberately similar to package managers like `uv`/`npm`, and uses the sam
 
 The [Zensical docs](docs/) include task-focused guides and a full command reference.
 It uses a customizable light/dark theme, configured in [zensical.toml](zensical.toml).
+The site also includes responsive layouts, search, instant navigation, content tabs, copyable code blocks,
+and a 404 page.
 
 Preview it locally with Python 3.12 or newer:
 

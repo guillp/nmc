@@ -16,6 +16,12 @@ Validate it with `nmc config check`.
 
 `--no-check` only skips validation before saving; it does not bypass NexusMods authentication.
 
+### The Config File Is Readable by Other Users
+
+On Unix, restrict it with `chmod 600 /path/to/config.toml`.
+Use `nmc config path` to print the exact location and [Configuration](../configuration.md#credentials)
+for platform-specific paths.
+
 ### Downloads Require Premium or a Cookie
 
 Use a Premium API key or configure a web session cookie:
@@ -27,6 +33,18 @@ nmc config check
 
 If the cookie is rejected, sign in again and copy a fresh full cookie value.
 Bot challenges and expired sessions cannot be repaired with `--no-check`.
+
+### A Cached Download Requests Credentials
+
+For lock-driven downloads, nmc needs credentials only when an archive must be fetched.
+A fully cached project with a current lock needs no credentials or network access.
+If a file is missing, restore it with `nmc download` after configuring access, or copy it from another cache.
+
+### Some Mods Could Not Be Resolved
+
+Without a lock, `nmc download` warns about and skips mods that fail resolution.
+It processes resolvable files when available, then returns an incomplete-download error if any mod was skipped.
+Review the warnings, repair or remove the affected entries, and rerun the command.
 
 ### A Download Redirect or Host Is Refused
 
@@ -58,6 +76,8 @@ nmc lock
 
 If the change was accidental, restore the previous `nmc.toml` instead.
 Formatting and comments alone do not make a lock stale.
+When a lock exists, `update --check` requires it to match the manifest.
+Without a lock, collection revisions are still reported, but mod file changes cannot be compared.
 
 ### An Archive or Checksum Is Missing
 
@@ -83,6 +103,16 @@ Run `nmc lock` without `--no-download`.
 Offline locks reuse conflict data only for an identical resolution and always warn when information may be incomplete.
 
 ## Files and Extraction
+
+### An Archive Format or Entry Size Is Unsupported
+
+nmc uses the pure-Rust `unarc-rs` formats, including `.zip`, `.7z`, and `.rar`;
+no external archive executable is needed.
+Detection uses magic bytes before the filename extension.
+Each decompressed entry is capped at 16 GiB.
+Split larger entries into smaller files or use a supported format,
+then run `nmc download --force` if the archive changed.
+See [Supported Archives and Safety Limits](../guides/files.md#supported-archives-and-safety-limits).
 
 ### No Downloaded Archive Was Found
 
@@ -111,6 +141,9 @@ Remember that `info.json` matches only the root, while `*info.json` matches at a
 The original target should remain untouched because extraction uses staging.
 Read the error, repair the archive or options, and retry.
 When merging a large existing target, also check that the target's parent has enough free space for the staging copy.
+If a warning says old-target cleanup failed,
+extraction itself succeeded and the warning includes the preserved backup path.
+Verify the new target, then remove that backup manually.
 
 ### A Symlink or Unsafe Path Was Refused
 
@@ -118,6 +151,12 @@ Use the real directory path instead of a symlinked cache or final target.
 Do not bypass archive path validation; repack archives containing absolute or `..` paths before using them.
 
 ## Collections and Ordering
+
+### Re-Adding a Mod Did Not Replace Its File Pins
+
+`nmc add` adds new unique file IDs to existing direct pins.
+Edit `file_ids` in `nmc.toml`, or remove and re-add the mod with the desired selection, then run `nmc lock`.
+Review per-file options before removal because unused options can be pruned.
 
 ### A Removed Collection Mod Returned
 

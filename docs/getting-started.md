@@ -13,7 +13,25 @@ The whole workflow uses four core commands: `init`, `add`, `lock`, and `extract`
 
     Download the archive for your platform from the [GitHub releases](https://github.com/guillp/nmc/releases),
     extract it, and place the `nmc` executable on your `PATH`.
-    Every release includes SHA-256 checksums for verifying the download.
+
+    | Platform             | Target triple               | Archive extension |
+    | -------------------- | --------------------------- | ----------------- |
+    | Linux x86_64 (glibc) | `x86_64-unknown-linux-gnu`  | `.tar.gz`         |
+    | Linux x86_64 (musl)  | `x86_64-unknown-linux-musl` | `.tar.gz`         |
+    | Linux arm64          | `aarch64-unknown-linux-gnu` | `.tar.gz`         |
+    | macOS x86_64         | `x86_64-apple-darwin`       | `.tar.gz`         |
+    | macOS arm64          | `aarch64-apple-darwin`      | `.tar.gz`         |
+    | Windows x86_64       | `x86_64-pc-windows-msvc`    | `.zip`            |
+
+    Every release includes `checksums.txt` with SHA-256 hashes.
+    For example, on Linux:
+
+    ```sh
+    curl -LO https://github.com/guillp/nmc/releases/latest/download/nmc-<version>-x86_64-unknown-linux-musl.tar.gz
+    curl -LO https://github.com/guillp/nmc/releases/latest/download/checksums.txt
+    sha256sum -c checksums.txt --ignore-missing
+    tar -xzf nmc-<version>-x86_64-unknown-linux-musl.tar.gz
+    ```
 
 === "From a checkout"
 
@@ -23,6 +41,9 @@ The whole workflow uses four core commands: `init`, `add`, `lock`, and `extract`
 
     Run this command from the root of the nmc repository.
     Once the crate is published, `cargo install nmc` will install the released version directly.
+
+Non-prerelease tag pushes publish both GitHub releases and the crate.
+Tags containing `-`, such as `v0.2.0-rc.1`, create prerelease GitHub releases and skip crates.io.
 
 Confirm the installation:
 
@@ -61,6 +82,10 @@ Downloading requires either a NexusMods API key with Premium access or a web ses
     You can initialize a project, inspect its manifest, and prepare completions before configuring credentials.
     See [Configuration](configuration.md) for environment variables, storage locations, and validation options.
 
+A fully cached project with a current lock can run `nmc download` without credentials or network access.
+For lock-driven downloads, credentials are required only when archives must be fetched;
+public metadata reads remain available without them.
+
 ## Create Your First Project
 
 Create a dedicated directory, then initialize it with your NexusMods game domain and extraction target:
@@ -72,7 +97,11 @@ nmc init --game baldursgate3 --target "~/Games/BG3/Mods"
 ```
 
 This creates `nmc.toml` and a local `.nmc/` cache.
-The target defaults to `mods` inside the project when you omit `--target`.
+Omit `--game` to answer an interactive prompt instead.
+The project name defaults to the directory name, and the target defaults to `mods` inside the project.
+Use `--name` or `--target` to override those defaults.
+Re-running with `--force` replaces the manifest and stale lock but keeps downloaded archives. nmc keeps backups
+so a failed overwrite can restore the previous manifest and lock.
 
 ## Add Mods and Collections
 
@@ -82,7 +111,12 @@ Use a numeric mod ID, a NexusMods URL, or a public collection slug or URL:
 nmc add 1234
 nmc add https://www.nexusmods.com/baldursgate3/mods/5678
 nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
+nmc add 'nxm://baldursgate3/mods/1234/files/42'
 ```
+
+See [Accepted Mod and Collection Targets](commands.md#accepted-mod-and-collection-targets) for every supported URL form.
+Web URLs must use HTTPS on NexusMods, and a URL or NXM link's game must match the project.
+A `file_id` URL parameter or NXM `/files/ID` component pins that archive; `--file` and `--file-ids` apply only to mods.
 
 Collections include mandatory mods by default.
 Add `--optional` to include optional mods too.
@@ -109,7 +143,8 @@ nmc extract
 `nmc lock` resolves the manifest, downloads missing archives, records BLAKE3 checksums, and detects file conflicts.
 `nmc extract` verifies those inputs and extracts in load order, so later mods win conflicts.
 
-If you want to download without writing the lock yet, use `nmc download` first.
+Without a lock, `nmc download` resolves and downloads the manifest without writing one.
+With a lock, it also records available archive paths and checksums back into the lock.
 The command prints a contextual next step to keep the workflow moving.
 
 !!! tip "Review conflicts before extracting"
