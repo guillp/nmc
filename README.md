@@ -1,6 +1,6 @@
 # nmc — NexusMods CLI
 
-[![CI][ci-badge]][ci] [![Zensical docs][docs-badge]][docs] [![Rust 1.95+][rust-badge]][rust]
+[![CI][ci-badge]][ci] [![Documentation][docs-badge]][docs] [![Rust 1.95+][rust-badge]][rust]
 [![Apache-2.0 license][license-badge]][license]
 
 [ci]: https://github.com/guillp/nmc/actions/workflows/ci.yml
@@ -24,23 +24,7 @@ It is deliberately similar to package managers like `uv`/`npm`, and uses the sam
 
 ## Documentation
 
-The [Zensical docs](docs/) include task-focused guides and a full command reference.
-It uses a customizable light/dark theme, configured in [zensical.toml](zensical.toml).
-The site also includes responsive layouts, search, instant navigation, content tabs, copyable code blocks,
-and a 404 page.
-
-Preview it locally with Python 3.12 or newer:
-
-```sh
-python3 -m venv target/docs-venv
-target/docs-venv/bin/pip install -r docs-requirements.txt
-target/docs-venv/bin/zensical serve
-```
-
-Create a strict production build with `target/docs-venv/bin/zensical build --clean --strict`.
-Generated files are written to the ignored `target/docs-site/` directory.
-The documentation workflow builds and uploads the site as an artifact.
-Deployment is not enabled.
+The [documentation](docs/) includes task-focused guides and a full command reference.
 
 ## Requirements
 
@@ -69,52 +53,11 @@ sha256sum -c checksums.txt --ignore-missing
 tar -xzf nmc-<version>-x86_64-unknown-linux-musl.tar.gz
 ```
 
-Or build/install from source (also installs from crates.io once published):
+Or install from crates.io once published:
 
 ```sh
-cargo install --path .   # from a checkout
-cargo install nmc       # from crates.io
+cargo install nmc
 ```
-
-### Releasing
-
-Push a tag like `v0.2.0` to build binaries for all targets, publish a GitHub release with checksums,
-and (for non-prerelease tags) publish the crate to crates.io.
-Tags containing `-` (e.g. `v0.2.0-rc.1`) produce prereleases and skip crates.io.
-
-## Development
-
-Run the local checks with:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked --all-targets
-cargo test --locked --all-targets
-```
-
-[`Cargo.toml`](Cargo.toml) forbids unsafe code and denies Rust warnings, standard and pedantic Clippy lints,
-and Cargo lints.
-Targeted allowances cover intentional design and framework requirements.
-Duplicate transitive crate versions are allowed.
-
-### Nexus Collection Integration Test and Benchmark
-
-The `nexus_collection` integration test replays a recorded snapshot of
-[Debug Tools](https://www.nexusmods.com/games/stardewvalley/collections/zbnrcj), a 17-mod Stardew Valley collection with
-pinned files from 2021 through June 2024.
-It uses synthetic archives capped at 1 MiB each, so it needs no Nexus credentials, network access, or mod content.
-
-```sh
-cargo test --locked --test nexus_collection
-cargo test --locked --release --test nexus_collection benchmark_locked_collection_workflow -- --ignored --nocapture
-```
-
-The second command runs five local benchmark iterations and reports cached-download, conflict-listing, extraction,
-and total times.
-Fixture creation is excluded from timings; results are informational and are not a CI performance gate.
-See [the fixture notes](tests/fixtures/zbnrcj/README.md) for recording and refresh details.
-The release workflow appends each version to [PERFORMANCE.md](PERFORMANCE.md).
-It attaches the accumulated history to each release.
 
 ## Configure
 
@@ -376,3 +319,7 @@ Mods are extracted in load order, so when two mods ship the same path the later 
 - Archive extraction validates entry paths and refuses `..`/absolute paths,
   so archives cannot escape the target directory.
 - `.zip`, `.7z` and `.rar` are all read natively in pure Rust (via `unarc-rs`); no external archive tool is needed.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, documentation builds, tests, benchmarks, and releases.
