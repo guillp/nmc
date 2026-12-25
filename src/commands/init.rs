@@ -206,6 +206,7 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
     );
     println!("  manifest: {}", project.manifest_path().display());
     println!("  target:   {}", project.target_dir().display());
+    println!("\nNext: run `nmc add <url|id>` to add mods, then `nmc download`.");
     Ok(())
 }
 
