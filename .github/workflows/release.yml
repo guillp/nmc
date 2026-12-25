@@ -138,7 +138,7 @@ jobs:
         with:
           pattern: nmc-*
           path: artifacts
-          merge-multiple: true
+          merge-multiple: false
       - uses: actions/download-artifact@v8
         with:
           name: performance-report
