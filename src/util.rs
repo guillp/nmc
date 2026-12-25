@@ -77,6 +77,15 @@ pub fn now_epoch() -> u64 {
         .unwrap_or(0)
 }
 
+/// Format a count with a properly pluralized noun: `1 mod`, `2 mods`.
+pub fn pluralize(count: usize, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("{count} {singular}")
+    } else {
+        format!("{count} {plural}")
+    }
+}
+
 /// Render a byte count in a human-friendly unit.
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -383,6 +392,10 @@ fn color_enabled() -> bool {
     std::env::var_os("TERM").is_none_or(|term| term.to_str() != Some("dumb"))
 }
 
+pub fn arrow() -> &'static str {
+    if color_enabled() { "→" } else { "->" }
+}
+
 /// Render a `/`-separated path with its folder separators in bold blue.
 ///
 /// When styling is disabled (not a terminal, `NO_COLOR`, `TERM=dumb`) the plain
@@ -535,6 +548,15 @@ mod tests {
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(1024), "1.0 KiB");
         assert_eq!(human_size(1024 * 1024), "1.0 MiB");
+    }
+
+    #[test]
+    fn pluralize_formats_counts() {
+        assert_eq!(pluralize(0, "mod", "mods"), "0 mods");
+        assert_eq!(pluralize(1, "mod", "mods"), "1 mod");
+        assert_eq!(pluralize(2, "mod", "mods"), "2 mods");
+        assert_eq!(pluralize(1, "file", "files"), "1 file");
+        assert_eq!(pluralize(5, "collection", "collections"), "5 collections");
     }
 
     #[test]

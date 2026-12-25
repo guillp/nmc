@@ -119,16 +119,10 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
 
     replace_target(staging, &target, target_existed, target_permissions)?;
-    let archive_noun = if archives.len() == 1 {
-        "archive"
-    } else {
-        "archives"
-    };
-    let mod_noun = if lock.mods.len() == 1 { "mod" } else { "mods" };
     let extracted = format!(
-        "{} {archive_noun} from {} {mod_noun}",
-        archives.len(),
-        lock.mods.len()
+        "{} from {}",
+        util::pluralize(archives.len(), "archive", "archives"),
+        util::pluralize(lock.mods.len(), "mod", "mods")
     );
     let target = util::sanitize(&target.display().to_string());
     if target_existed {

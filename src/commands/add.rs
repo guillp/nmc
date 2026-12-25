@@ -105,16 +105,16 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             } else {
                 "Added"
             };
-            let noun = if outcome.mods == 1 { "mod" } else { "mods" };
             println!(
-                "{action} collection `{}` (revision {revision}): {} {noun} ({added} new, {} removed)",
+                "{action} collection `{}` (revision {revision}): {} ({added} new, {} removed)",
                 crate::util::sanitize(&slug),
-                outcome.mods,
+                crate::util::pluralize(outcome.mods, "mod", "mods"),
                 outcome.removed.len()
             );
             print_removed(&outcome.removed);
         }
     }
+    println!("\nNext: run `nmc download` to fetch files or `nmc lock` to resolve the project.");
     Ok(())
 }
 

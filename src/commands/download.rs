@@ -38,6 +38,7 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
             let text = serde_json::to_string_pretty(&locked.lock)?;
             util::atomic_write(&locked.root.join(Project::LOCK), text.as_bytes())?;
         }
+        println!("\nNext: run `nmc extract` to extract the downloaded archives.");
         return Ok(());
     }
 
@@ -50,7 +51,9 @@ pub fn run(args: DownloadArgs, project_path: &Path) -> Result<()> {
     }
     let targets = collect_from_manifest(&project, &client, &game)?;
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
-    execute(&args, &client, &game, &downloads_dir, targets)
+    execute(&args, &client, &game, &downloads_dir, targets)?;
+    println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
+    Ok(())
 }
 
 /// Record archive paths and checksums for files that are now on disk, so a
@@ -119,13 +122,9 @@ fn execute(
             println!("Nothing to download.");
             return Ok(());
         }
-        println!(
-            "Nothing to download ({} mod(s) could not be resolved).",
-            skipped.len()
-        );
         bail!(
-            "download incomplete: {} mod(s) could not be resolved",
-            skipped.len()
+            "download incomplete: {} could not be resolved",
+            util::pluralize(skipped.len(), "mod", "mods")
         );
     }
 
@@ -146,7 +145,9 @@ fn execute(
         .filter_map(|((_, file), _)| file.size)
         .sum();
     crate::vlog!(
-        "downloading {files_total} file(s) ({already_present} already present), {} total",
+        "downloading {} ({} already present), {} total",
+        util::pluralize(files_total as usize, "file", "files"),
+        already_present,
         util::human_size(total_bytes)
     );
     let progress = Downloads::new(files_total, total_bytes);
@@ -187,20 +188,20 @@ fn execute(
     progress.finish();
 
     println!(
-        "Downloaded {downloaded} file(s) into {}",
+        "Downloaded {} into {}",
+        util::pluralize(downloaded, "file", "files"),
         util::sanitize(&downloads_dir.display().to_string())
     );
     if already_present > 0 {
-        println!("{already_present} file(s) were already present.");
+        println!(
+            "{} already present.",
+            util::pluralize(already_present, "file was", "files were")
+        );
     }
     if !skipped.is_empty() {
-        println!(
-            "Skipped {} mod(s) that could not be resolved.",
-            skipped.len()
-        );
         bail!(
-            "download incomplete: {} mod(s) could not be resolved",
-            skipped.len()
+            "download incomplete: {} could not be resolved",
+            util::pluralize(skipped.len(), "mod", "mods")
         );
     }
     Ok(())
