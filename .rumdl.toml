@@ -1,8 +1,27 @@
 [global]
-extend-enable = ["MD060", "MD063"]
+extend-enable = [
+  "MD013",
+  "MD060",
+  "MD063",
+  "MD070",
+  "MD077",
+  "MD082",
+  "MD083",
+  "MD084",
+  "MD085",
+  "MD087",
+  "MD090",
+  "MD091",
+  "MD093",
+  "MD095",
+  "MD097",
+  "MD098",
+  "MD099",
+  "MD100",
+]
 
 [MD013]
-line-length = 100
+line-length = 120
 reflow = true
 reflow-mode = "semantic-line-breaks"
 code-blocks = false                  # Exclude code blocks from line length check
@@ -15,3 +34,28 @@ code-blocks = false
 
 [MD060]
 style = "aligned"
+
+[MD072]
+enabled = true
+key-order = ["title", "icon", "hide"]
+required-keys = []
+
+[MD077]
+style = "aligned"
+
+[MD082]
+allow-parent-headings = true
+
+[MD083]
+ignore-code-blocks = true
+
+[MD084]
+strict = true
+allow = []
+
+[MD099]
+numeric = true
+allow = []
+
+[per-file-ignores]
+"docs/index.md" = ["MD013", "MD033"]

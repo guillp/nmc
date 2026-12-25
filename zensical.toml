@@ -1,0 +1,112 @@
+[project]
+site_name = "nmc"
+site_description = "Reproducible NexusMods modpacks with declarative manifests, verified downloads, and deterministic load orders."
+site_author = "nmc contributors"
+site_url = "https://guillp.github.io/nmc/"
+site_dir = "target/docs-site"
+repo_url = "https://github.com/guillp/nmc"
+repo_name = "guillp/nmc"
+edit_uri = "edit/main/docs/"
+copyright = "nmc contributors · Apache-2.0"
+extra_css = ["stylesheets/extra.css"]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = "getting-started.md" },
+  { "Commands" = "commands.md" },
+  { "Configuration" = "configuration.md" },
+  { "Performance" = "performance.md" },
+  { "Guides" = [
+    { "Collections & load order" = "guides/collections.md" },
+    { "Files & extraction" = "guides/files.md" },
+    { "Updates & maintenance" = "guides/maintenance.md" },
+    { "Shell completions" = "guides/completions.md" },
+  ] },
+  { "Reference" = [
+    { "Manifest & lockfile" = "reference/manifest.md" },
+    { "Environment & output" = "reference/environment.md" },
+    { "Troubleshooting" = "reference/troubleshooting.md" },
+  ] },
+  { "GitHub" = "https://github.com/guillp/nmc" },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/logo.svg"
+favicon = "assets/logo.svg"
+features = [
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.instant.progress",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "search.suggest",
+  "toc.follow",
+]
+
+[project.theme.font]
+text = "Inter"
+code = "JetBrains Mono"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/guillp/nmc"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.caret = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

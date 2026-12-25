@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">nmc</title>
+  <defs>
+    <linearGradient id="background" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#173B57"/>
+      <stop offset="1" stop-color="#071522"/>
+    </linearGradient>
+    <linearGradient id="package" x1="18" y1="14" x2="46" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7F3D0"/>
+      <stop offset="1" stop-color="#2DD4BF"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#background)"/>
+  <path d="M32 12 49 21.5v19L32 50l-17-9.5v-19L32 12Z" fill="none" stroke="url(#package)" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="m15 21.5 17 10 17-10M32 31.5V50M23.5 16.8l17 9.8v9.7" fill="none" stroke="url(#package)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m40.5 36.5 7-4" stroke="#F0ABFC" stroke-width="3.5" stroke-linecap="round"/>
+</svg>
