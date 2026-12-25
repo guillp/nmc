@@ -182,10 +182,7 @@ impl Project {
 
     /// Express `path` relative to the project root, if possible.
     pub fn relative(&self, path: &Path) -> String {
-        path.strip_prefix(&self.root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/")
+        util::display_path(&self.root, path)
     }
 }
 

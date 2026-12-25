@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 
 use crate::archive;
 use crate::cache as cache_metadata;
-use crate::cli::FilesArgs;
+use crate::cli::{FilesArgs, FilesCommand, FilesConfigArgs};
 use crate::lockfile::{Conflict, cache_file_name};
 use crate::manifest::FileOptions;
 use crate::nexus::url;
@@ -19,19 +19,14 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     let mut project = Project::load_at(project_path)?;
     project.ensure_lock_current()?;
 
+    if let Some(FilesCommand::Config(config)) = args.command {
+        let mut archives = archives_for(&project, config.mod_id);
+        return configure(&mut project, config.mod_id, &config, &mut archives);
+    }
+
     if args.all || args.conflicts {
         if args.mod_id.is_some() {
             bail!("--all/--conflicts list every mod; do not pass a mod id");
-        }
-        if args.clear
-            || args.strip_levels.is_some()
-            || args.add_level.is_some()
-            || !args.ignore.is_empty()
-            || args.file.is_some()
-        {
-            bail!(
-                "--all/--conflicts cannot be combined with --file/--clear/--strip-levels/--add-level/--ignore, which apply to one file"
-            );
         }
         if args.conflicts {
             return list_conflicts(&project);
@@ -42,25 +37,7 @@ pub fn run(args: FilesArgs, project_path: &Path) -> Result<()> {
     let Some(mod_id) = args.mod_id else {
         bail!("a mod id is required (or pass --all)");
     };
-    let configuring = args.clear
-        || args.strip_levels.is_some()
-        || args.add_level.is_some()
-        || !args.ignore.is_empty();
-    if args.file.is_some() && !configuring {
-        bail!(
-            "--file requires --clear, --strip-levels, --add-level, or --ignore; it does not filter listing output"
-        );
-    }
-    let mut archives = archives_for(&project, mod_id);
-
-    // Any directive flag turns this into a write.
-    if configuring {
-        configure(&mut project, mod_id, &args, &mut archives)?;
-        if args.clear {
-            return Ok(());
-        }
-    }
-
+    let archives = archives_for(&project, mod_id);
     if archives.is_empty() {
         bail!(
             "no downloaded archive found for mod {mod_id}; run `nmc download` (and `nmc lock`) first"
@@ -328,22 +305,34 @@ impl TreeNode {
 fn configure(
     project: &mut Project,
     mod_id: u64,
-    args: &FilesArgs,
+    args: &FilesConfigArgs,
     archives: &mut [(u64, PathBuf)],
 ) -> Result<()> {
+    let configuring = args.clear
+        || args.strip_levels.is_some()
+        || args.add_level.is_some()
+        || !args.ignore.is_empty();
+    if args.file.is_some() && !configuring {
+        bail!("--file requires --clear, --strip-levels, --add-level, or --ignore");
+    }
+    if !configuring {
+        bail!("pass --clear, --strip-levels, --add-level, or --ignore to configure extraction");
+    }
     let target = target_file_id(project, mod_id, args.file, archives)?;
     if args.clear {
         project.manifest.files.remove(&target);
         project.save_manifest()?;
-        println!("Cleared extraction options for file {target}");
+        util::print_success(&format!("Cleared extraction options for file {target}"));
         return Ok(());
     }
     validate_file_identities(project, mod_id, args.file, archives)?;
+    let mut persist_file_identity = false;
     let index = match archives.iter().position(|(file_id, _)| *file_id == target) {
         Some(index) => index,
         None if args.file.is_some() && archives.len() == 1 && archives[0].0 == 0 => {
             // An explicit user assertion can identify one otherwise unknown archive.
             archives[0].0 = target;
+            persist_file_identity = true;
             0
         }
         None => bail!("no downloaded archive for file {target}; run `nmc download` first"),
@@ -387,19 +376,40 @@ fn configure(
         }
     }
 
+    if persist_file_identity {
+        cache_metadata::write(&archives[index].1, target)?;
+    }
+
     if options.is_default() {
         project.manifest.files.remove(&target);
-    } else {
-        project.manifest.files.insert(target, options.clone());
+        project.save_manifest()?;
+        println!("Cleared extraction options for file {target}");
+        return Ok(());
     }
+    project.manifest.files.insert(target, options.clone());
     project.save_manifest()?;
-    println!(
-        "Updated extraction options for file {target}: strip_levels = {}, add_level = {}, ignore = [{}]",
-        options.strip_levels,
-        util::sanitize(options.add_level.as_deref().unwrap_or("-")),
-        util::sanitize(&options.ignore.join(", "))
-    );
+    util::print_success(&format!(
+        "Updated extraction options for file {target}: {}",
+        format_file_options(&options)
+    ));
     Ok(())
+}
+
+fn format_file_options(options: &FileOptions) -> String {
+    let mut settings = Vec::new();
+    if options.strip_levels != 0 {
+        settings.push(format!("strip_levels = {}", options.strip_levels));
+    }
+    if let Some(add_level) = &options.add_level {
+        settings.push(format!("add_level = {}", util::sanitize(add_level)));
+    }
+    if !options.ignore.is_empty() {
+        settings.push(format!(
+            "ignore = [{}]",
+            util::sanitize(&options.ignore.join(", "))
+        ));
+    }
+    settings.join(", ")
 }
 
 fn validate_file_identities(
@@ -486,7 +496,8 @@ fn validate_strip_levels(entries: &[String], levels: u32) -> Result<()> {
         .unwrap_or(0);
     if shallowest <= levels as usize {
         bail!(
-            "strip_levels = {levels} is too deep: the archive has entries only {shallowest} level(s) deep"
+            "strip_levels = {levels} is too deep: the archive has entries only {} deep",
+            crate::util::pluralize(shallowest, "level", "levels")
         );
     }
     Ok(())
@@ -569,6 +580,27 @@ mod tests {
             },
             lock: None,
         }
+    }
+
+    #[test]
+    fn file_options_summary_omits_default_values() {
+        let options = FileOptions {
+            strip_levels: 2,
+            add_level: None,
+            ignore: Vec::new(),
+        };
+        assert_eq!(format_file_options(&options), "strip_levels = 2");
+
+        let options = FileOptions {
+            strip_levels: 0,
+            add_level: Some("Data".into()),
+            ignore: vec!["*.txt".into()],
+        };
+        assert_eq!(
+            format_file_options(&options),
+            "add_level = Data, ignore = [*.txt]"
+        );
+        assert_eq!(format_file_options(&FileOptions::default()), "");
     }
 
     #[test]

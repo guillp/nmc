@@ -25,12 +25,12 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
         }
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
-        println!("Removed mod {id}");
+        crate::util::print_success(&format!("Removed mod {id}"));
     } else {
         if project.manifest.find_collection(target).is_none() {
             bail!("collection `{target}` is not part of this project");
         }
-        let removed_files: HashSet<u64> = project
+        let removed_mods: Vec<u64> = project
             .manifest
             .mods
             .iter()
@@ -39,7 +39,11 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
                     && !entry.collections.is_empty()
                     && entry.collections.iter().all(|c| c == target)
             })
-            .flat_map(|entry| mod_file_ids(&project, entry.id))
+            .map(|entry| entry.id)
+            .collect();
+        let removed_files: HashSet<u64> = removed_mods
+            .iter()
+            .flat_map(|id| mod_file_ids(&project, *id))
             .collect();
         project.manifest.collections.retain(|c| c.slug != target);
         for entry in &mut project.manifest.mods {
@@ -53,7 +57,16 @@ pub fn run(args: RemoveArgs, project_path: &Path) -> Result<()> {
         prune_excluded_mods(&mut project);
         prune_file_options(&mut project, &removed_files);
         project.save_manifest()?;
-        println!("Removed collection `{}`", crate::util::sanitize(target));
+        crate::util::print_success(&format!(
+            "Removed collection `{}`",
+            crate::util::sanitize(target)
+        ));
+        if !removed_mods.is_empty() {
+            println!(
+                "Also removed {} found only in this collection",
+                crate::util::pluralize(removed_mods.len(), "mod", "mods")
+            );
+        }
     }
     Ok(())
 }

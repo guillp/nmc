@@ -14,8 +14,8 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             let key = read_secret(key, "NexusMods API key: ", "the API key is empty")?;
             let mut config = Config::load()?;
 
-            let verified = if no_check {
-                false
+            let status = if no_check {
+                "not verified".to_string()
             } else {
                 // Validate before saving so a bad key is never written to the config.
                 let client = NexusClient::new(Some(key.clone()), config.cookies())?;
@@ -23,18 +23,19 @@ pub fn run(args: ConfigArgs) -> Result<()> {
                     "the API key was rejected by api.nexusmods.com — check it in your account settings, \
                      or pass --no-check to save it anyway. The config was left unchanged"
                 })?;
-                println!(
-                    "API key is valid for user `{}` (premium: {})",
+                format!(
+                    "verified for user `{}`, premium: {}",
                     util::sanitize(user.name.as_deref().unwrap_or("unknown")),
                     if user.is_premium { "yes" } else { "no" }
-                );
-                true
+                )
             };
 
             config.api_key = Some(key);
             config.save()?;
-            let status = if verified { "verified" } else { "not verified" };
-            println!("API key saved to {} ({status})", Config::path()?.display());
+            util::print_success(&format!(
+                "API key saved to {} ({status})",
+                Config::path()?.display()
+            ));
         }
         ConfigCommand::SetCookie { cookie, no_check } => {
             let cookie = read_secret(
@@ -67,18 +68,16 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             config.cookies = Some(cookie);
             config.save()?;
             let status = if verified { "verified" } else { "not verified" };
-            println!(
+            util::print_success(&format!(
                 "Session cookie saved to {} ({status})",
                 Config::path()?.display()
-            );
+            ));
         }
         ConfigCommand::Show => {
             let config = Config::load()?;
             match config.api_key() {
                 Some(key) => println!("API key: {}", util::mask_secret(&key)),
-                None => println!(
-                    "No API key configured (optional; a key raises the rate limit). Set NMC_API_KEY or run `nmc config set-key <KEY>`."
-                ),
+                None => print_api_key_not_set(),
             }
             match config.cookies() {
                 Some(cookie) => println!(
@@ -86,9 +85,7 @@ pub fn run(args: ConfigArgs) -> Result<()> {
                     util::mask_secret(&cookie),
                     cookie.len()
                 ),
-                None => println!(
-                    "No session cookie configured (optional; needed for non-premium downloads). Set {COOKIES_ENV} or run `nmc config set-cookie <COOKIE>`."
-                ),
+                None => print_cookie_not_set(),
             }
         }
         ConfigCommand::Check => {
@@ -96,38 +93,43 @@ pub fn run(args: ConfigArgs) -> Result<()> {
             let has_key = config.api_key().is_some();
             let has_cookie = config.cookies().is_some();
             if !has_key && !has_cookie {
-                println!(
-                    "No API key or session cookie configured (both are optional; a key raises the rate limit and a cookie enables non-premium downloads)."
-                );
+                print_api_key_not_set();
+                print_cookie_not_set();
                 return Ok(());
             }
             let client = nexus_client()?;
             if has_key {
                 let user = client.validate()?;
-                println!(
+                util::print_success(&format!(
                     "API key is valid for user `{}` (premium: {})",
                     util::sanitize(user.name.as_deref().unwrap_or("unknown")),
                     if user.is_premium { "yes" } else { "no" }
-                );
+                ));
             } else {
-                println!("No API key configured (optional; a key raises the rate limit).");
+                print_api_key_not_set();
             }
             if has_cookie {
                 match client.check_cookie()? {
-                    true => println!("Session cookie is valid (signed in)."),
+                    true => util::print_success("Session cookie is valid (signed in)."),
                     false => bail!(
                         "the session cookie was rejected — www.nexusmods.com did not sign the session in"
                     ),
                 }
             } else {
-                println!(
-                    "No session cookie configured (optional; needed for non-premium downloads)."
-                );
+                print_cookie_not_set();
             }
         }
         ConfigCommand::Path => println!("{}", Config::path()?.display()),
     }
     Ok(())
+}
+
+fn print_api_key_not_set() {
+    println!("API key: not set (set NMC_API_KEY or run `nmc config set-key <KEY>`)");
+}
+
+fn print_cookie_not_set() {
+    println!("Session cookie: not set (set {COOKIES_ENV} or run `nmc config set-cookie <COOKIE>`)");
 }
 
 /// Take a secret from the argument, or read it from stdin when omitted so it

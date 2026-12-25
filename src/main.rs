@@ -23,7 +23,7 @@ fn main() {
         .build_global();
 
     if let Err(err) = cli::run() {
-        eprintln!("error: {err:#}");
+        util::print_error(&format!("{err:#}"));
         std::process::exit(1);
     }
 }

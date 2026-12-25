@@ -127,6 +127,18 @@ fn dynamic_completions_use_project_targets_and_honor_project_path() {
         assert!(stdout.contains(target), "{target}: {stdout}");
     }
 
+    let output = complete("bash", &["nmc", "files", "config", ""], dir.path(), 3);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for mod_id in ["1234", "5678"] {
+        assert!(stdout.contains(mod_id), "{mod_id}: {stdout}");
+    }
+    assert!(!stdout.contains("abc123"), "{stdout}");
+
     let output = complete("bash", &["nmc", "remove", "12"], dir.path(), 2);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("1234"), "{stdout}");
@@ -158,9 +170,9 @@ fn dynamic_completions_use_manifest_file_ids() {
 
     let output = complete(
         "fish",
-        &["nmc", "files", "1234", "--file", ""],
+        &["nmc", "files", "config", "1234", "--file", ""],
         dir.path(),
-        4,
+        5,
     );
     assert!(
         output.status.success(),
@@ -197,9 +209,9 @@ fn dynamic_completions_use_lock_only_file_metadata() {
 
     let output = complete(
         "fish",
-        &["nmc", "files", "1234", "--file", ""],
+        &["nmc", "files", "config", "1234", "--file", ""],
         dir.path(),
-        4,
+        5,
     );
     assert!(
         output.status.success(),
@@ -365,6 +377,8 @@ direct = true
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Cached downloads were kept."), "{stdout}");
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("Example"), "{manifest}");
     assert_eq!(std::fs::read(cache_file).unwrap(), b"keep");
@@ -391,13 +405,21 @@ fn incompatible_output_and_configuration_flags_are_rejected() {
         "{stderr}"
     );
 
-    let output = run(&["files", "1", "--clear", "--ignore", "docs/*"], dir.path());
+    let output = run(
+        &["files", "config", "1", "--clear", "--ignore", "docs/*"],
+        dir.path(),
+    );
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("--clear") && stderr.contains("--ignore"),
         "{stderr}"
     );
+
+    let output = run(&["files", "1", "--clear"], dir.path());
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unexpected argument '--clear'"), "{stderr}");
 }
 
 #[test]
@@ -409,7 +431,7 @@ fn file_flag_requires_a_configuration_directive() {
     )
     .unwrap();
 
-    let output = run(&["files", "1", "--file", "10"], dir.path());
+    let output = run(&["files", "config", "1", "--file", "10"], dir.path());
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -547,7 +569,7 @@ direct = true
     }
 
     let output = run(
-        &["files", "1", "--strip-levels", "1", "--no-pager"],
+        &["files", "config", "1", "--strip-levels", "1", "--no-pager"],
         dir.path(),
     );
     assert!(!output.status.success());
@@ -557,6 +579,7 @@ direct = true
     let output = run(
         &[
             "files",
+            "config",
             "1",
             "--file",
             "42",
@@ -572,13 +595,32 @@ direct = true
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("strip_levels = 1"), "{stdout}");
+    assert!(!stdout.contains("add_level"), "{stdout}");
+
+    let output = run(&["files", "1", "--no-pager"], dir.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Data/foo.esp"), "{stdout}");
     assert!(!stdout.contains("Wrapper/Data/foo.esp"), "{stdout}");
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(manifest.contains("[files.42]"), "{manifest}");
+    assert!(downloads.join("42-mod.zip.nmc.json").is_file());
 
     let output = run(
-        &["files", "1", "--file", "42", "--clear", "--no-pager"],
+        &[
+            "files",
+            "config",
+            "1",
+            "--file",
+            "42",
+            "--clear",
+            "--no-pager",
+        ],
         dir.path(),
     );
     assert!(
@@ -589,20 +631,21 @@ direct = true
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files"), "{manifest}");
 
-    std::fs::write(
-        downloads.join("42-mod.zip.nmc.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "file_id": 42,
-            "cache_name": "42-mod.zip"
-        }))
-        .unwrap(),
-    )
-    .unwrap();
     let output = run(
-        &["files", "1", "--strip-levels", "1", "--no-pager"],
+        &["files", "config", "1", "--strip-levels", "1", "--no-pager"],
         dir.path(),
     );
 
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("strip_levels = 1"), "{stdout}");
+    assert!(!stdout.contains("add_level"), "{stdout}");
+
+    let output = run(&["files", "1", "--no-pager"], dir.path());
     assert!(
         output.status.success(),
         "{}",
@@ -618,6 +661,7 @@ direct = true
     let output = run(
         &[
             "files",
+            "config",
             "1",
             "--file",
             "999",
@@ -654,7 +698,10 @@ strip_levels = 1
     )
     .unwrap();
 
-    let output = run(&["files", "1", "--clear", "--no-pager"], dir.path());
+    let output = run(
+        &["files", "config", "1", "--clear", "--no-pager"],
+        dir.path(),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -681,6 +728,7 @@ fn show_sanitizes_manifest_text() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(!stdout.contains('\x1b'), "{stdout:?}");
+    assert!(stdout.contains("Mods (load order, 0 total):"), "{stdout}");
 }
 
 #[test]
@@ -714,13 +762,18 @@ file_ids = [10]
     }
 
     let output = run(
-        &["files", "1", "--strip-levels", "0", "--no-pager"],
+        &["files", "config", "1", "--strip-levels", "0", "--no-pager"],
         dir.path(),
     );
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Cleared extraction options for file 10"),
+        "{stdout}"
     );
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("[files"), "{manifest}");

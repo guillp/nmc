@@ -42,7 +42,8 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
     project.ensure_lock_current()?;
     let downloads = project.downloads_dir();
     if !ensure_downloads_root(&project.root, &downloads)? {
-        println!("Nothing to clean (no downloads cached).");
+        crate::vlog!("no downloads are cached");
+        println!("Nothing to clean.");
         return Ok(());
     }
     let downloads = util::canonicalize_inside(&downloads, &project.root)?;
@@ -53,7 +54,8 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
     collect_stale(&downloads, &downloads, &keep, &mut stale)?;
 
     if stale.is_empty() {
-        println!("Nothing to clean: every cached file is still referenced by the project.");
+        crate::vlog!("every cached file is still referenced by the project");
+        println!("Nothing to clean.");
         return Ok(());
     }
 
@@ -80,17 +82,17 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
 
     if args.dry_run {
         println!(
-            "{} stale file(s); {} would be freed (dry run, nothing deleted)",
-            stale.len(),
+            "{}; {} would be freed (dry run, nothing deleted)",
+            util::pluralize(stale.len(), "stale file", "stale files"),
             util::human_size(freed)
         );
     } else {
         prune_empty_dirs(&downloads)?;
-        println!(
-            "Removed {} stale file(s), freeing {}",
-            stale.len(),
+        util::print_success(&format!(
+            "Removed {}, freeing {}",
+            util::pluralize(stale.len(), "stale file", "stale files"),
             util::human_size(freed)
-        );
+        ));
     }
     Ok(())
 }
@@ -149,11 +151,11 @@ fn build_keep(project: &Project) -> Keep {
                     }
                 }
             }
-            crate::vlog!("lock file references {} cache path(s)", paths.len());
+            crate::vlog!("lock file references {} cache paths", paths.len());
             if paths.is_empty() {
                 // A lock with no file entries must not make every cached file stale.
-                println!(
-                    "The lock file records no archive paths: keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
+                eprintln!(
+                    "note: the lock file records no archive paths; keeping every file under a mod that is still in the project. Run `nmc lock` first for a precise clean."
                 );
                 return Keep::ByMod(
                     project
@@ -167,8 +169,8 @@ fn build_keep(project: &Project) -> Keep {
             Keep::Exact(paths)
         }
         None => {
-            println!(
-                "No lock file found: keeping every file under a mod that is still in the project. \
+            eprintln!(
+                "note: no lock file found; keeping every file under a mod that is still in the project. \
                  Run `nmc lock` first for a precise clean."
             );
             Keep::ByMod(

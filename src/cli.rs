@@ -64,7 +64,7 @@ pub enum Command {
     Clean(CleanArgs),
     /// Show the current list of mods
     Show(ShowArgs),
-    /// List the files contained in a mod's archives
+    /// List files in a mod's archives or configure extraction
     Files(FilesArgs),
     /// Change the load order of a mod
     Order(OrderArgs),
@@ -146,7 +146,9 @@ pub struct ShowArgs {
 
 #[derive(Args, Debug)]
 pub struct FilesArgs {
-    /// Mod id (required unless --all is given)
+    #[command(subcommand)]
+    pub command: Option<FilesCommand>,
+    /// Mod id (required unless --all or --conflicts is given)
     #[arg(add = ArgValueCompleter::new(completion::complete_mods))]
     pub mod_id: Option<u64>,
     /// List the files of every mod, naturally sorted, with the mod id next to each file
@@ -161,7 +163,20 @@ pub struct FilesArgs {
     /// Show only the files that conflict between mods (implies --all)
     #[arg(short = 'x', long, conflicts_with_all = ["folders", "tree"])]
     pub conflicts: bool,
-    /// File id to configure (requires a configuration flag; required when the mod has several files)
+}
+
+#[derive(Subcommand, Debug)]
+pub enum FilesCommand {
+    /// Configure how a mod's downloaded archive is extracted
+    Config(FilesConfigArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct FilesConfigArgs {
+    /// Mod id
+    #[arg(add = ArgValueCompleter::new(completion::complete_mods))]
+    pub mod_id: u64,
+    /// File id to configure (required when the mod has several files)
     #[arg(short = 'f', long, add = ArgValueCompleter::new(completion::complete_files))]
     pub file: Option<u64>,
     /// Drop this many leading path components when extracting

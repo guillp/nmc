@@ -24,13 +24,22 @@ pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
     project.save_lock(&lock)?;
 
     let file_count: usize = lock.mods.iter().map(|m| m.files.len()).sum();
-    println!(
-        "Wrote {} ({} mods, {} files, {} conflicts)",
-        util::sanitize(&project.lock_path().display().to_string()),
-        lock.mods.len(),
-        file_count,
-        lock.conflicts.len()
-    );
+    util::print_success(&format!(
+        "Wrote {} ({}, {}, {})",
+        util::sanitize(&util::display_path(&project.root, &project.lock_path())),
+        util::pluralize(lock.mods.len(), "mod", "mods"),
+        util::pluralize(file_count, "file", "files"),
+        util::pluralize(lock.conflicts.len(), "conflict", "conflicts")
+    ));
+    if args.no_download {
+        println!(
+            "\nNext: run `nmc download` to fetch the archives, then `nmc lock` without `--no-download`."
+        );
+    } else if !lock.conflicts.is_empty() {
+        println!("\nNext: run `nmc files --conflicts` to review conflicts, then `nmc extract`.");
+    } else {
+        println!("\nNext: run `nmc extract` to extract the downloaded archives.");
+    }
     Ok(())
 }
 
@@ -181,8 +190,8 @@ pub fn build_lock(
         {
             new_lock.conflicts = old_lock.conflicts.clone();
         }
-        eprintln!(
-            "warning: conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts"
+        util::print_warning(
+            "conflict information may be incomplete with `--no-download`; run `nmc lock` without it to recompute conflicts",
         );
     }
 
