@@ -2,6 +2,7 @@ mod archive;
 mod cache;
 mod cli;
 mod commands;
+mod completion;
 mod config;
 mod conflict;
 mod error;

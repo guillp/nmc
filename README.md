@@ -166,7 +166,14 @@ nmc completions fish > ~/.config/fish/completions/nmc.fish
 - PowerShell: add `nmc completions powershell | Out-String | Invoke-Expression` to your `$PROFILE`.
 - Elvish: save `nmc completions elvish` in your module search path and load it from `rc.elv`.
 
-Restart the shell or reload its configuration after installing a completion script.
+Completion scripts call back into `nmc` while you type. Mod ids, collection slugs, and file ids
+come from the nearest project (including lock-only checkouts) and honor `-C/--project`; these
+project values work offline. `nmc init --game` also completes game domains from the NexusMods
+catalog when an API key is configured, with current-project and cached domains available offline.
+
+Restart the shell or reload its configuration after installing a completion script. Regenerate
+and re-source the script after upgrading or moving the `nmc` binary, since the registration calls
+the executable and the dynamic completion interface can change between versions.
 
 ### Mod Order
 

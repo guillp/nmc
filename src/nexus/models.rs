@@ -9,6 +9,14 @@
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct GameInfo {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub domain_name: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct UserInfo {
     #[serde(default)]

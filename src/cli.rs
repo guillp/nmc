@@ -1,9 +1,11 @@
 //! Command-line interface definition.
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::ArgValueCompleter;
 use std::path::PathBuf;
 
 use crate::commands;
+use crate::completion;
 use crate::error::Result;
 
 #[derive(Parser, Debug)]
@@ -86,7 +88,7 @@ pub struct InitArgs {
     #[arg(value_name = "PATH")]
     pub path: Option<PathBuf>,
     /// NexusMods game domain (e.g. baldursgate3)
-    #[arg(short = 'g', long)]
+    #[arg(short = 'g', long, add = ArgValueCompleter::new(completion::complete_games))]
     pub game: Option<String>,
     /// Project name (defaults to the directory name)
     #[arg(short = 'n', long)]
@@ -102,6 +104,7 @@ pub struct InitArgs {
 #[derive(Args, Debug)]
 pub struct AddArgs {
     /// URL or id of a mod, or slug/URL of a collection
+    #[arg(add = ArgValueCompleter::new(completion::complete_targets))]
     pub target: String,
     /// Pin a specific file id (mods only); repeatable
     #[arg(short = 'f', long)]
@@ -117,6 +120,7 @@ pub struct AddArgs {
 #[derive(Args, Debug)]
 pub struct RemoveArgs {
     /// Mod id (numeric) or collection slug
+    #[arg(add = ArgValueCompleter::new(completion::complete_targets))]
     pub target: String,
 }
 
@@ -145,6 +149,7 @@ pub struct FilesArgs {
     #[command(subcommand)]
     pub command: Option<FilesCommand>,
     /// Mod id (required unless --all or --conflicts is given)
+    #[arg(add = ArgValueCompleter::new(completion::complete_mods))]
     pub mod_id: Option<u64>,
     /// List the files of every mod, naturally sorted, with the mod id next to each file
     #[arg(short = 'a', long)]
@@ -169,9 +174,10 @@ pub enum FilesCommand {
 #[derive(Args, Debug)]
 pub struct FilesConfigArgs {
     /// Mod id
+    #[arg(add = ArgValueCompleter::new(completion::complete_mods))]
     pub mod_id: u64,
     /// File id to configure (required when the mod has several files)
-    #[arg(short = 'f', long)]
+    #[arg(short = 'f', long, add = ArgValueCompleter::new(completion::complete_files))]
     pub file: Option<u64>,
     /// Drop this many leading path components when extracting
     #[arg(short = 's', long, value_name = "N")]
@@ -194,6 +200,7 @@ pub struct FilesConfigArgs {
 #[derive(Args, Debug)]
 pub struct OrderArgs {
     /// The mod to move
+    #[arg(add = ArgValueCompleter::new(completion::complete_mods))]
     pub mod_id: u64,
     /// Where to move it relative to the other mod
     #[arg(
@@ -203,7 +210,11 @@ pub struct OrderArgs {
     )]
     pub position: Option<Position>,
     /// The reference mod
-    #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+    #[arg(
+        required_unless_present = "clear",
+        conflicts_with = "clear",
+        add = ArgValueCompleter::new(completion::complete_mods)
+    )]
     pub other_mod_id: Option<u64>,
     /// Forget this mod's manual placement, letting collections order it again
     #[arg(short = 'c', long)]
@@ -290,6 +301,7 @@ pub struct CompletionsArgs {
 }
 
 pub fn run() -> Result<()> {
+    clap_complete::CompleteEnv::with_factory(Cli::command).complete();
     let cli = Cli::parse();
     crate::verbose::set(cli.verbose);
     crate::progress::set_enabled(!cli.no_progress);
