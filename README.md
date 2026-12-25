@@ -120,6 +120,9 @@ nmc lock        # resolve + download + record checksums and conflicts
 nmc extract     # extract into the target directory, in load order
 ```
 
+Commands such as `init`, `add`, `download`, and `lock` print a contextual `Next:` hint
+with a useful follow-up command.
+
 ## Commands
 
 | Command                             | Description                                                                                                                                                                                                                                                                                                                                              |
@@ -130,7 +133,8 @@ nmc extract     # extract into the target directory, in load order
 | `nmc reset`                         | Remove every mod and collection, keeping only the project name and game. Downloaded files are kept.                                                                                                                                                                                                                                                      |
 | `nmc clean`                         | Remove cached downloads that no longer match the project (`--dry-run` to preview).                                                                                                                                                                                                                                                                       |
 | `nmc show`                          | Show the current mods in load order. Mod names and collection slugs are clickable (OSC 8 links to their NexusMods pages). `--optional`/`--files` list files, `--json` dumps the manifest.                                                                                                                                                                |
-| `nmc files <id>`                    | List the files contained in a mod's downloaded archives. `--all` lists every mod, `--conflicts` lists only conflicting files, `--folders` shows only folders, `--tree` shows a tree. `--strip-levels N`, `--add-level <folder>`, and `--ignore <glob>` (repeatable, cumulative) write per-file extraction options to `nmc.toml`; `--clear` removes them. |
+| `nmc files <id>`                    | List the files contained in a mod's downloaded archives. `--all` lists every mod, `--conflicts` lists only conflicting files, `--folders` shows only folders, `--tree` shows a tree.                                                                                                                                                              |
+| `nmc files config <id>`             | Configure per-file extraction with `--strip-levels N`, `--add-level <folder>`, and `--ignore <glob>` (repeatable, cumulative); `--clear` removes the options.                                                                                                                                                                                      |
 | `nmc order <id> before\|after <id>` | Change the load order of a mod. `nmc order <id> --clear` forgets a manual placement so collections order it again.                                                                                                                                                                                                                                       |
 | `nmc update`                        | Move collections to their latest revision and refresh mods. `--check` only reports.                                                                                                                                                                                                                                                                      |
 | `nmc download`                      | Download every archive the project needs, smallest files first; unresolved mods make the command fail.                                                                                                                                                                                                                                                   |
@@ -178,6 +182,15 @@ Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics 
 Downloads show a two-level progress view
 (overall + current file); pass `--no-progress` to turn it off.
 
+`nmc add` distinguishes new and updated entries and summarizes collection changes.
+`nmc reset` confirms that cached downloads are kept, `nmc show` includes the total
+mod count, and `nmc extract` reports the source mod count and whether the target
+was created, merged, or replaced.
+
+`nmc update` uses Unicode arrows on capable terminals and ASCII arrows otherwise;
+`--check` prints a summary of available updates. `nmc clean` uses a consistent
+`Nothing to clean.` message and sends cache-matching notes to stderr.
+
 Mod and collection names in `nmc show` and `nmc files` are rendered as clickable terminal hyperlinks
 (OSC 8) pointing at their NexusMods page.
 They are emitted only when stdout is a terminal, so piped or redirected output stays plain;
@@ -220,9 +233,10 @@ Pass `--refresh` to ignore the cache and re-fetch; `nmc update` always refreshes
 - **`.nmc/`** — local cache of downloaded archives (kept out of version control).
   Archives are named `<file_id>-<file_name>` so equal filenames from different
   file versions cannot collide.
-  Verified downloads record a `.nmc.json` sidecar tying each archive to its file ID.
-  Configuration of an unpinned mod uses that metadata or lock data; ambiguous
-  caches require `--file <id>` or a fresh `nmc lock` rather than guessing from filenames.
+  Verified downloads and explicit file configuration record a `.nmc.json` sidecar
+  tying each archive to its file ID. Configuration of an unpinned mod uses that
+  metadata or lock data; ambiguous caches require `--file <id>` or a fresh
+  `nmc lock` rather than guessing from filenames.
 
 ### Per-File Extraction Options
 
@@ -250,11 +264,14 @@ ignore = ["docs/*"]     # skip these paths (globs, matched after stripping)
 You can also set them from the command line, which validates them against the archive first:
 
 ```sh
-nmc files 122054 --strip-levels 1
-nmc files 122054 --add-level Data    # prepend a folder
-nmc files 122054 --ignore 'docs/*'   # cumulative
-nmc files 122054 --clear             # remove the options
+nmc files config 122054 --strip-levels 1
+nmc files config 122054 --add-level Data    # prepend a folder
+nmc files config 122054 --ignore 'docs/*'   # cumulative
+nmc files config 122054 --clear             # remove the options
 ```
+
+Confirmation output lists only non-default options. Setting every option back to its
+default removes the file's entry from `nmc.toml`.
 
 ### Listing Modes
 

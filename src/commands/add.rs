@@ -66,10 +66,11 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                 }
             }
 
-            add_mod(&mut project, id, Some(info.name.clone()), file_ids);
+            let created = add_mod(&mut project, id, Some(info.name.clone()), file_ids);
             project.save_manifest()?;
+            let action = if created { "Added" } else { "Updated" };
             crate::util::print_success(&format!(
-                "Added mod {id} ({})",
+                "{action} mod {id} ({})",
                 crate::util::sanitize(&info.name)
             ));
         }
@@ -84,6 +85,7 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                 ensure_game(&project, collection_game)?;
             }
             let revision = manifest.revision;
+            let collection_existed = project.manifest.find_collection(&slug).is_some();
             // Re-adding an existing collection without `--optional` keeps the
             // optional mods the user already opted into.
             let include_optional = args.optional
@@ -91,16 +93,31 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
                     .manifest
                     .find_collection(&slug)
                     .is_some_and(|collection| collection.include_optional);
+            let existing_mods: HashSet<u64> =
+                project.manifest.mods.iter().map(|entry| entry.id).collect();
             let outcome = sync_collection(&mut project, &manifest, include_optional)?;
+            let added = project
+                .manifest
+                .mods
+                .iter()
+                .filter(|entry| !existing_mods.contains(&entry.id))
+                .count();
             project.save_manifest()?;
+            let action = if collection_existed {
+                "Updated"
+            } else {
+                "Added"
+            };
             crate::util::print_success(&format!(
-                "Added collection `{}` (revision {revision}) with {} mod(s)",
+                "{action} collection `{}` (revision {revision}): {} ({added} new, {} removed)",
                 crate::util::sanitize(&slug),
-                outcome.mods
+                crate::util::pluralize(outcome.mods, "mod", "mods"),
+                outcome.removed.len()
             ));
             print_removed(&outcome.removed);
         }
     }
+    println!("\nNext: run `nmc download` to fetch files or `nmc lock` to resolve the project.");
     Ok(())
 }
 
@@ -115,7 +132,7 @@ fn ensure_game(project: &Project, game: &str) -> Result<()> {
     Ok(())
 }
 
-fn add_mod(project: &mut Project, id: u64, name: Option<String>, file_ids: Vec<u64>) {
+fn add_mod(project: &mut Project, id: u64, name: Option<String>, file_ids: Vec<u64>) -> bool {
     project
         .manifest
         .project
@@ -131,6 +148,7 @@ fn add_mod(project: &mut Project, id: u64, name: Option<String>, file_ids: Vec<u
                 entry.file_ids.push(file_id);
             }
         }
+        false
     } else {
         project.manifest.mods.push(ModEntry {
             id,
@@ -142,6 +160,7 @@ fn add_mod(project: &mut Project, id: u64, name: Option<String>, file_ids: Vec<u
             file_ids,
             collection_files: BTreeMap::new(),
         });
+        true
     }
 }
 
@@ -479,6 +498,13 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn add_mod_reports_created_and_updated_entries() {
+        let mut project = project();
+        assert!(!add_mod(&mut project, 1, Some("Keep".into()), Vec::new()));
+        assert!(add_mod(&mut project, 6, Some("Six".into()), Vec::new()));
     }
 
     #[test]

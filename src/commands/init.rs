@@ -212,6 +212,7 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
         "  target:   {}",
         util::display_path(&project.root, &project.target_dir())
     );
+    println!("\nNext: run `nmc add <url|id>` to add mods, then `nmc download`.");
     Ok(())
 }
 

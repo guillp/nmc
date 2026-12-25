@@ -54,7 +54,11 @@ pub fn run(args: ShowArgs, project_path: &Path) -> Result<()> {
         }
     }
 
-    let _ = writeln!(out, "\nMods (load order):");
+    let _ = writeln!(
+        out,
+        "\nMods (load order, {} total):",
+        project.manifest.mods.len()
+    );
     if project.manifest.mods.is_empty() {
         let _ = writeln!(out, "  (none)");
         return util::page(&out);

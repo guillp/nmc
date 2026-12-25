@@ -46,8 +46,9 @@ pub fn run(args: OrderArgs, project_path: &Path) -> Result<()> {
         Position::After => "after",
     };
     crate::util::print_success(&format!(
-        "Moved mod {} {relation} mod {other_mod_id}",
-        args.mod_id
+        "Moved mod {} {relation} mod {other_mod_id} (now at position {})",
+        args.mod_id,
+        insert_at + 1
     ));
     warn_on_collection_conflicts(&project, args.mod_id);
     Ok(())
@@ -79,8 +80,20 @@ fn clear_manual_order(project: &mut Project, mod_id: u64) -> Result<()> {
         }
     }
 
+    let position = project
+        .manifest
+        .mods
+        .iter()
+        .position(|entry| entry.id == mod_id)
+        .map(|index| index + 1);
     project.save_manifest()?;
-    crate::util::print_success(&format!("Cleared the manual order of mod {mod_id}"));
+    if let Some(position) = position {
+        crate::util::print_success(&format!(
+            "Cleared the manual order of mod {mod_id} (now at position {position})"
+        ));
+    } else {
+        crate::util::print_success(&format!("Cleared the manual order of mod {mod_id}"));
+    }
     Ok(())
 }
 
