@@ -30,6 +30,7 @@ pub fn run(project_path: &Path) -> Result<()> {
         "Reset project `{}` (removed {mods} mod(s) and {collections} collection(s))",
         project.manifest.project.name
     );
+    println!("Cached downloads were kept.");
     Ok(())
 }
 

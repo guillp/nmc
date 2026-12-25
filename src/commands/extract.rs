@@ -93,7 +93,7 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     };
     if archives.is_empty() && target_existed && !args.clean {
         println!(
-            "Extracted 0 archive(s) into {}",
+            "No archives to extract; existing files in {} were left unchanged.",
             util::sanitize(&target.display().to_string())
         );
         return Ok(());
@@ -119,11 +119,28 @@ pub fn run(args: ExtractArgs, project_path: &Path) -> Result<()> {
     }
 
     replace_target(staging, &target, target_existed, target_permissions)?;
-    println!(
-        "Extracted {} archive(s) into {}",
+    let archive_noun = if archives.len() == 1 {
+        "archive"
+    } else {
+        "archives"
+    };
+    let mod_noun = if lock.mods.len() == 1 { "mod" } else { "mods" };
+    let extracted = format!(
+        "{} {archive_noun} from {} {mod_noun}",
         archives.len(),
-        util::sanitize(&target.display().to_string())
+        lock.mods.len()
     );
+    let target = util::sanitize(&target.display().to_string());
+    if target_existed {
+        let mode = if args.clean {
+            "replaced existing files"
+        } else {
+            "merged with existing files"
+        };
+        println!("Extracted {extracted} into {target} ({mode})");
+    } else {
+        println!("Created {target} and extracted {extracted}");
+    }
     Ok(())
 }
 

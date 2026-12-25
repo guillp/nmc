@@ -181,6 +181,8 @@ direct = true
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Cached downloads were kept."), "{stdout}");
     let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
     assert!(!manifest.contains("Example"), "{manifest}");
     assert_eq!(std::fs::read(cache_file).unwrap(), b"keep");
@@ -497,6 +499,7 @@ fn show_sanitizes_manifest_text() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(!stdout.contains('\x1b'), "{stdout:?}");
+    assert!(stdout.contains("Mods (load order, 0 total):"), "{stdout}");
 }
 
 #[test]

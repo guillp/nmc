@@ -178,6 +178,11 @@ Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics 
 Downloads show a two-level progress view
 (overall + current file); pass `--no-progress` to turn it off.
 
+`nmc add` distinguishes new and updated entries and summarizes collection changes.
+`nmc reset` confirms that cached downloads are kept, `nmc show` includes the total
+mod count, and `nmc extract` reports the source mod count and whether the target
+was created, merged, or replaced.
+
 Mod and collection names in `nmc show` and `nmc files` are rendered as clickable terminal hyperlinks
 (OSC 8) pointing at their NexusMods page.
 They are emitted only when stdout is a terminal, so piped or redirected output stays plain;
