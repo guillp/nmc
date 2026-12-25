@@ -91,9 +91,9 @@ pub fn run(args: AddArgs, project_path: &Path) -> Result<()> {
             let outcome = sync_collection(&mut project, &manifest, include_optional)?;
             project.save_manifest()?;
             println!(
-                "Added collection `{}` (revision {revision}) with {} mod(s)",
+                "Added collection `{}` (revision {revision}) with {}",
                 crate::util::sanitize(&slug),
-                outcome.mods
+                crate::util::pluralize(outcome.mods, "mod", "mods")
             );
             print_removed(&outcome.removed);
         }

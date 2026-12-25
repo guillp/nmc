@@ -25,11 +25,11 @@ pub fn run(args: LockArgs, project_path: &Path) -> Result<()> {
 
     let file_count: usize = lock.mods.iter().map(|m| m.files.len()).sum();
     println!(
-        "Wrote {} ({} mods, {} files, {} conflicts)",
+        "Wrote {} ({}, {}, {})",
         util::sanitize(&project.lock_path().display().to_string()),
-        lock.mods.len(),
-        file_count,
-        lock.conflicts.len()
+        util::pluralize(lock.mods.len(), "mod", "mods"),
+        util::pluralize(file_count, "file", "files"),
+        util::pluralize(lock.conflicts.len(), "conflict", "conflicts")
     );
     Ok(())
 }

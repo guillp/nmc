@@ -486,7 +486,8 @@ fn validate_strip_levels(entries: &[String], levels: u32) -> Result<()> {
         .unwrap_or(0);
     if shallowest <= levels as usize {
         bail!(
-            "strip_levels = {levels} is too deep: the archive has entries only {shallowest} level(s) deep"
+            "strip_levels = {levels} is too deep: the archive has entries only {} deep",
+            crate::util::pluralize(shallowest, "level", "levels")
         );
     }
     Ok(())

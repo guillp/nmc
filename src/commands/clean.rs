@@ -80,15 +80,15 @@ pub fn run(args: CleanArgs, project_path: &Path) -> Result<()> {
 
     if args.dry_run {
         println!(
-            "{} stale file(s); {} would be freed (dry run, nothing deleted)",
-            stale.len(),
+            "{}; {} would be freed (dry run, nothing deleted)",
+            util::pluralize(stale.len(), "stale file", "stale files"),
             util::human_size(freed)
         );
     } else {
         prune_empty_dirs(&downloads)?;
         println!(
-            "Removed {} stale file(s), freeing {}",
-            stale.len(),
+            "Removed {}, freeing {}",
+            util::pluralize(stale.len(), "stale file", "stale files"),
             util::human_size(freed)
         );
     }
@@ -149,7 +149,7 @@ fn build_keep(project: &Project) -> Keep {
                     }
                 }
             }
-            crate::vlog!("lock file references {} cache path(s)", paths.len());
+            crate::vlog!("lock file references {} cache paths", paths.len());
             if paths.is_empty() {
                 // A lock with no file entries must not make every cached file stale.
                 println!(

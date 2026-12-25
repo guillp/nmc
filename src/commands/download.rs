@@ -119,13 +119,9 @@ fn execute(
             println!("Nothing to download.");
             return Ok(());
         }
-        println!(
-            "Nothing to download ({} mod(s) could not be resolved).",
-            skipped.len()
-        );
         bail!(
-            "download incomplete: {} mod(s) could not be resolved",
-            skipped.len()
+            "download incomplete: {} could not be resolved",
+            util::pluralize(skipped.len(), "mod", "mods")
         );
     }
 
@@ -146,7 +142,9 @@ fn execute(
         .filter_map(|((_, file), _)| file.size)
         .sum();
     crate::vlog!(
-        "downloading {files_total} file(s) ({already_present} already present), {} total",
+        "downloading {} ({} already present), {} total",
+        util::pluralize(files_total as usize, "file", "files"),
+        already_present,
         util::human_size(total_bytes)
     );
     let progress = Downloads::new(files_total, total_bytes);
@@ -187,20 +185,20 @@ fn execute(
     progress.finish();
 
     println!(
-        "Downloaded {downloaded} file(s) into {}",
+        "Downloaded {} into {}",
+        util::pluralize(downloaded, "file", "files"),
         util::sanitize(&downloads_dir.display().to_string())
     );
     if already_present > 0 {
-        println!("{already_present} file(s) were already present.");
+        println!(
+            "{} already present.",
+            util::pluralize(already_present, "file was", "files were")
+        );
     }
     if !skipped.is_empty() {
-        println!(
-            "Skipped {} mod(s) that could not be resolved.",
-            skipped.len()
-        );
         bail!(
-            "download incomplete: {} mod(s) could not be resolved",
-            skipped.len()
+            "download incomplete: {} could not be resolved",
+            util::pluralize(skipped.len(), "mod", "mods")
         );
     }
     Ok(())
