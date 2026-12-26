@@ -79,7 +79,7 @@ nmc --version
 nmc --help
 ```
 
-## Configure Access
+## Allow Access to NexusMods Downloads
 
 Public metadata can be read without credentials.
 Downloading requires either a NexusMods API key with Premium access or a web session cookie for standard downloads.
@@ -115,38 +115,46 @@ public metadata reads remain available without them.
 
 ## Create Your First Project
 
-Create a dedicated directory, then initialize it with your NexusMods game domain and extraction target:
+Create a dedicated directory, then initialize it with your NexusMods game domain:
 
 ```sh
 mkdir my-modpack
 cd my-modpack
-nmc init --game baldursgate3 --target "~/Games/BG3/Mods"
+nmc init --game baldursgate3
 ```
 
 This creates `nmc.toml` and a local `.nmc/` cache.
 Omit `--game` to answer an interactive prompt instead.
-The project name defaults to the directory name, and the target defaults to `mods` inside the project.
-Use `--name` or `--target` to override those defaults.
+The project name defaults to the directory name.
+By default, `nmc extract` writes to `mods/` inside the project
+so you can copy the extracted files to your game-specific mod folder yourself.
+Set `--target` during `init` or `extract` only when you want nmc to write directly to that game-specific folder.
+Use `--name` to override the project name.
 Re-running with `--force` replaces the manifest and stale lock but keeps downloaded archives. nmc keeps backups
 so a failed overwrite can restore the previous manifest and lock.
 
 ## Add Mods and Collections
 
-Use a numeric mod ID, a NexusMods URL, or a public collection slug or URL:
+Use a NexusMods mod or collection URL, a numeric mod ID, a collection slug, or an NXM link:
 
 ```sh
-nmc add 1234
 nmc add https://www.nexusmods.com/baldursgate3/mods/5678
 nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
+nmc add 5678
+nmc add abc123
 nmc add 'nxm://baldursgate3/mods/1234/files/42'
 ```
 
+Numeric mod IDs are the IDs shown in NexusMods mod URLs.
+For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/5678` is `5678`.
 See [Accepted Mod and Collection Targets](commands.md#accepted-mod-and-collection-targets) for every supported URL form.
 Web URLs must use HTTPS on NexusMods, and a URL or NXM link's game must match the project.
 A `file_id` URL parameter or NXM `/files/ID` component pins that archive; `--file` and `--file-ids` apply only to mods.
 
 Collections include mandatory mods by default.
 Add `--optional` to include optional mods too.
+You can remove any contributed mod, including a mandatory one, with `nmc remove <mod-id>`.
+Later collection syncs will not re-add it.
 Pass `--download` to any `nmc add` command to fetch required archives immediately after updating the manifest.
 To pin specific archives for a direct mod, repeat `--file` or pass a comma-separated list to `--file-ids`:
 
@@ -184,6 +192,13 @@ The command prints a contextual next step to keep the workflow moving.
     Run `nmc files --conflicts` after locking.
     Each conflict lists the providers and the winning mod.
     Use `nmc order` to change the result deliberately.
+
+!!! warning "Baldur's Gate 3 load order"
+
+    BG3-specific mod load order management is not currently supported.
+    `nmc order` controls extraction order and file-conflict winners only;
+    nmc does not read or write `modsettings.lsx` or configure the game's own load order.
+    Use the game or a BG3-specific tool for that.
 
 ## Work from Another Directory
 
