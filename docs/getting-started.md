@@ -7,6 +7,32 @@ icon: lucide/rocket
 Go from an empty folder to a verified, reproducible modpack.
 The whole workflow uses four core commands: `init`, `add`, `lock`, and `extract`.
 
+## Workflow
+
+```mermaid
+flowchart LR
+    INIT["Init<br/>nmc init"] --> MANAGE["Modpack management<br/>add / remove / reset / order"]
+
+    MANAGE -->|"nmc download<br/>or add --download"| DOWNLOAD["Download<br/>missing archives"]
+    DOWNLOAD -->|"archives ready"| INSPECT["Inspection<br/>show / files / conflicts"]
+
+    INSPECT -->|"adjust mods or options"| MANAGE
+    INSPECT -->|"show unless --offline"| DOWNLOAD
+    INSPECT -->|"ready"| LOCK["Lock<br/>resolve / checksums / conflicts"]
+    LOCK -->|"verified"| EXTRACT["Extract<br/>nmc extract"]
+
+    LOCK -. "changes needed" .-> MANAGE
+    LOCK -. "review again" .-> INSPECT
+    EXTRACT -. "changes needed" .-> MANAGE
+    EXTRACT -. "review again" .-> INSPECT
+```
+
+Solid arrows show the standard path; dashed arrows allow returning to management or inspection.
+After management adjustments, the cycle passes through **Download** again before **Inspection**.
+`show --json` bypasses Download and remains read-only.
+`download --relock` regenerates a stale lock before fetching; `add --download` enables this automatically,
+while implicit `show` downloads do not.
+
 ## Install nmc
 
 === "Prebuilt binary"
