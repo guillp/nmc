@@ -45,6 +45,13 @@ nmc files --conflicts
 and the winner without reading archives.
 The same mod providing a path from several of its own archives is counted once and is not a conflict.
 
+!!! warning "Baldur's Gate 3 load order"
+
+    BG3-specific mod load order management is not currently supported.
+    `nmc order` controls extraction order and file-conflict winners only;
+    nmc does not read or write `modsettings.lsx` or configure the game's own load order.
+    Use the game or a BG3-specific tool for that.
+
 ## Override the Order
 
 Move a mod relative to another mod:
@@ -70,14 +77,14 @@ If the mod is not manually ordered, the command reports that there is nothing to
 
 ## Remove Mods Without Resurrecting Them
 
-Use nmc to remove a mod that belongs to a collection:
+Use `nmc remove` to remove a mod contributed by a collection, including one marked as mandatory:
 
 ```sh
 nmc remove 1234
 ```
 
 For a collection-owned mod, nmc records the ID in `project.excluded_mods`,
-preventing later collection syncs from adding it again.
+preventing later collection syncs and updates from adding it again.
 Removing a direct mod does not create an exclusion.
 Explicitly adding the mod by ID marks it as direct and clears that exclusion;
 adding a collection does not override exclusions.

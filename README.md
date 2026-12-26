@@ -14,7 +14,7 @@
 
 `nmc` is a package manager for [NexusMods](https://www.nexusmods.com/) mods and collections.
 You declare the mods you want in a small manifest, and `nmc` resolves versions, downloads archives, records checksums,
-detects file conflicts, and extracts everything into your game folder in a reproducible order.
+detects file conflicts, and extracts everything into your game folder reproducibly.
 
 It is deliberately similar to package managers like `uv`/`npm`, and uses the same concepts:
 
@@ -106,7 +106,7 @@ Pass `--no-check` to store it without verifying (e.g. when offline).
 mkdir my-modpack
 cd my-modpack
 # initialize a mod pack
-nmc init --game baldursgate3 --target "~/Games/BG3/Mods"
+nmc init --game baldursgate3
 # add existing collections or mods from NexusMods
 nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
 nmc add https://www.nexusmods.com/baldursgate3/mods/1234
@@ -120,8 +120,12 @@ nmc files --all
 nmc order 1234 after 5678
 # create the lock file
 nmc lock        # resolve + download + record checksums and conflicts
-nmc extract     # extract into the target directory, in load order
+nmc extract     # extract into mods/ for manual copying
 ```
+
+By default, extraction writes to `mods/` inside the project
+so you can copy files to your game-specific mod folder yourself.
+Set `--target` during `init` or `extract` to write directly to that game-specific folder.
 
 Use `nmc add --download <target>` to fetch required archives immediately after adding.
 Human-readable `nmc show` downloads missing archives by default; pass `--offline` to skip this,

@@ -1,6 +1,6 @@
 [project]
 site_name = "nmc"
-site_description = "Reproducible NexusMods modpacks with declarative manifests, verified downloads, and deterministic load orders."
+site_description = "Declarative NexusMods modpacks with verified downloads and reproducible extracts."
 site_author = "nmc contributors"
 site_url = "https://guillp.github.io/nmc/"
 site_dir = "target/docs-site"

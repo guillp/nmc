@@ -20,12 +20,14 @@ Run `nmc <command> --help` for the complete, version-specific option list.
 ### Initialize a Project
 
 ```sh
-nmc init [DIR] --game GAME --name NAME --target PATH
+nmc init [DIR] [--game GAME] [--name NAME] [--target PATH]
 ```
 
 `DIR` defaults to the project path.
 If `--game` is omitted, nmc prompts for a game domain.
-`--name` defaults to the directory name, falling back to `modpack`, and `--target` defaults to `mods`.
+`--name` defaults to the directory name, falling back to `modpack`.
+By default, extraction writes to `mods/` inside the project for manual copying.
+Set `--target` to a game-specific mod folder only when you want nmc to extract directly into it.
 `--force` replaces an existing manifest, invalidates its stale lock, and keeps downloaded archives.
 Initialization uses backups so a failed overwrite can restore the previous manifest and lock.
 
@@ -46,6 +48,9 @@ Pass `--download` to fetch all required archives after updating the manifest.
 If the change made an existing lock stale, `add --download` regenerates that lock before fetching.
 
 ### Accepted Mod and Collection Targets
+
+Numeric mod IDs are the IDs shown in NexusMods mod URLs.
+For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/1234` is `1234`.
 
 | Input form           | Example                                                                   | Behavior                                                                  |
 | -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
