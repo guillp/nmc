@@ -35,7 +35,7 @@ uvx rumdl fmt --check
 
 Generated files are written to the ignored `target/docs-site/` directory.
 The documentation workflow builds and uploads the site as an artifact.
-Deployment is not enabled.
+Pushes to `main` that change the documentation also deploy the site to [GitHub Pages](https://guillp.github.io/nmc/).
 
 ## Development Checks
 
