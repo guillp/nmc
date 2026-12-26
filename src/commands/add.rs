@@ -34,10 +34,9 @@ pub fn run(args: &AddArgs, project_path: &Path) -> Result<()> {
             let info = client
                 .mod_info(&game, id)
                 .with_context(|| format!("could not load mod {id}"))?;
-            // Only explicit URL/`--file`/`--file-ids` selections are pinned.
+            // Only explicit URL/`--file` selections are pinned.
             // An implicit default stays unpinned so `update` can advance it.
             let mut file_ids = args.file.clone();
-            file_ids.extend(args.file_ids.iter().copied());
             if let Some(file_id) = file_id {
                 file_ids.push(file_id);
             }
@@ -59,7 +58,7 @@ pub fn run(args: &AddArgs, project_path: &Path) -> Result<()> {
                 match mandatory.as_slice() {
                     [] | [_] => {}
                     many => bail!(
-                        "mod {id} has {} mandatory files; choose with `--file-ids`: {}",
+                        "mod {id} has {} mandatory files; choose with `--file`: {}",
                         many.len(),
                         many.iter()
                             .map(|file| format!("{} ({})", file.file_id, file.name))
@@ -78,8 +77,8 @@ pub fn run(args: &AddArgs, project_path: &Path) -> Result<()> {
             ));
         }
         Target::Collection { slug, .. } => {
-            if !args.file.is_empty() || !args.file_ids.is_empty() {
-                bail!("--file/--file-ids only apply to mods, not collections");
+            if !args.file.is_empty() {
+                bail!("--file only applies to mods, not collections");
             }
             let manifest = client
                 .collection(&slug)
@@ -456,7 +455,6 @@ mod tests {
         AddArgs {
             target: String::new(),
             file: Vec::new(),
-            file_ids: Vec::new(),
             optional: false,
             download,
         }

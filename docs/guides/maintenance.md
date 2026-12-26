@@ -42,12 +42,11 @@ When a mod has no pinned file IDs, nmc chooses:
 4. Otherwise, the newest available file.
 
 During `nmc add`, multiple mandatory primary or `MAIN` files are considered ambiguous.
-Choose explicitly with `--file` or `--file-ids` instead of relying on the default.
+Choose explicitly with `--file` instead of relying on the default.
 
 ### Pinned and Unpinned Mods
 
-- A direct mod added without `--file` or `--file-ids` remains unpinned
-    and follows the default selection on later updates.
+- A direct mod added without `--file` remains unpinned and follows the default selection on later updates.
 - Explicit file selections stay pinned.
 - Collections pin the exact files recorded for each contributing collection.
 - Collection updates replace only that collection's pins, leaving direct pins and other collections intact.

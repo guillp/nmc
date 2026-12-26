@@ -149,18 +149,18 @@ Numeric mod IDs are the IDs shown in NexusMods mod URLs.
 For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/5678` is `5678`.
 See [Accepted Mod and Collection Targets](commands.md#accepted-mod-and-collection-targets) for every supported URL form.
 Web URLs must use HTTPS on NexusMods, and a URL or NXM link's game must match the project.
-A `file_id` URL parameter or NXM `/files/ID` component pins that archive; `--file` and `--file-ids` apply only to mods.
+A `file_id` URL parameter or NXM `/files/ID` component pins that archive; `--file` applies only to mods.
 
 Collections include mandatory mods by default.
 Add `--optional` to include optional mods too.
 You can remove any contributed mod, including a mandatory one, with `nmc remove <mod-id>`.
 Later collection syncs will not re-add it.
 Pass `--download` to any `nmc add` command to fetch required archives immediately after updating the manifest.
-To pin specific archives for a direct mod, repeat `--file` or pass a comma-separated list to `--file-ids`:
+To pin specific archives for a direct mod, use repeated or comma-separated `--file` values:
 
 ```sh
 nmc add 1234 --file 42
-nmc add 5678 --file-ids 99,100
+nmc add 5678 --file 99,100
 ```
 
 Inspect the current load order at any time:

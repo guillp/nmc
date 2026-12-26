@@ -9,8 +9,8 @@ use crate::util;
 
 /// Environment variable holding the `NexusMods` session cookie(s).
 pub const COOKIES_ENV: &str = "NEXUSMODS_COOKIES";
-/// Environment variables holding the `NexusMods` API key.
-pub const API_KEY_ENVS: [&str; 2] = ["NMC_API_KEY", "NEXUS_API_KEY"];
+/// Environment variable holding the `NexusMods` API key.
+pub const API_KEY_ENV: &str = "NEXUS_API_KEY";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -60,7 +60,7 @@ impl Config {
 
     /// Resolve the effective API key.
     pub fn api_key(&self) -> Option<String> {
-        resolve(&API_KEY_ENVS, self.api_key.as_deref())
+        resolve(&[API_KEY_ENV], self.api_key.as_deref())
     }
 
     /// Resolve the effective session cookie.
@@ -92,8 +92,16 @@ fn warn_if_world_readable(path: &std::path::Path) {
 
 /// Environment variables take precedence over the stored value.
 fn resolve(vars: &[&str], stored: Option<&str>) -> Option<String> {
+    resolve_with(vars, stored, |var| std::env::var(var).ok())
+}
+
+fn resolve_with(
+    vars: &[&str],
+    stored: Option<&str>,
+    mut getenv: impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
     for var in vars {
-        if let Ok(value) = std::env::var(var) {
+        if let Some(value) = getenv(var) {
             let value = value.trim();
             if !value.is_empty() {
                 return Some(value.to_string());
@@ -114,5 +122,22 @@ mod tests {
         assert_eq!(resolve(&[], Some("  abc  ")), Some("abc".to_string()));
         assert_eq!(resolve(&[], Some("   ")), None);
         assert_eq!(resolve(&[], None), None);
+    }
+
+    #[test]
+    fn api_key_resolution_only_uses_nexus_api_key() {
+        let mut requested = Vec::new();
+        let value = resolve_with(&[API_KEY_ENV], None, |var| {
+            requested.push(var.to_string());
+            None
+        });
+        assert_eq!(value, None);
+        assert_eq!(requested, ["NEXUS_API_KEY"]);
+
+        let value = resolve_with(&[API_KEY_ENV], None, |var| {
+            assert_eq!(var, "NEXUS_API_KEY");
+            Some("  test-key-12345  ".to_string())
+        });
+        assert_eq!(value.as_deref(), Some("test-key-12345"));
     }
 }

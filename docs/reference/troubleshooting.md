@@ -60,7 +60,7 @@ Choose explicitly:
 
 ```sh
 nmc add 1234 --file 42
-nmc add 1234 --file-ids 42,43
+nmc add 1234 --file 42,43
 ```
 
 A single mandatory file needs no pin.

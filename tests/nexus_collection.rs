@@ -66,7 +66,6 @@ impl TestProject {
             .env("NO_PROXY", "")
             .env("no_proxy", "")
             .env("NO_COLOR", "1")
-            .env_remove("NMC_API_KEY")
             .env_remove("NEXUS_API_KEY")
             .env_remove("NEXUSMODS_COOKIES")
             .output()

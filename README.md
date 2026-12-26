@@ -74,8 +74,7 @@ nmc config check                    # validate the stored key and cookie
 `set-key` validates the key against the API before saving it and refuses to store one that is rejected;
 pass `--no-check` to save it anyway.
 Omit the value to read the key or cookie from stdin (or a prompt), keeping it out of shell history and the process list.
-The key can also be supplied via the `NMC_API_KEY` or `NEXUS_API_KEY` environment variables,
-which take precedence over the config file.
+The key can also be supplied via the `NEXUS_API_KEY` environment variable, which takes precedence over the config file.
 
 ### Downloading Without Premium
 
@@ -314,7 +313,7 @@ Mods are extracted in load order, so when two mods ship the same path the later 
 - A mod can resolve to several archives: every pinned file id
   (collections pin the exact files they were built against),
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
-  Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update` can advance to a newer default;
+  Direct mods added without `--file` remain unpinned so `nmc update` can advance to a newer default;
   explicit file selections stay pinned.
 - Lockfiles require a BLAKE3 checksum for every extracted archive.
   A lock created with `lock --no-download` may therefore require `nmc download` before extraction;

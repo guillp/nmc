@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cli::{ConfigArgs, ConfigCommand};
 use crate::commands::nexus_client;
-use crate::config::{COOKIES_ENV, Config};
+use crate::config::{API_KEY_ENV, COOKIES_ENV, Config};
 use crate::nexus::NexusClient;
 use crate::util;
 
@@ -127,7 +127,7 @@ pub fn run(args: ConfigArgs) -> Result<()> {
 }
 
 fn print_api_key_not_set() {
-    println!("API key: not set (set NMC_API_KEY or run `nmc config set-key <KEY>`)");
+    println!("API key: not set (set {API_KEY_ENV} or run `nmc config set-key <KEY>`)");
 }
 
 fn print_cookie_not_set() {

@@ -108,12 +108,9 @@ pub struct AddArgs {
     /// URL or id of a mod, or slug/URL of a collection
     #[arg(add = ArgValueCompleter::new(completion::complete_targets))]
     pub target: String,
-    /// Pin a specific file id (mods only); repeatable
-    #[arg(short = 'f', long)]
+    /// Pin specific file ids (mods only); repeatable or comma-separated
+    #[arg(short = 'f', long, value_delimiter = ',', value_name = "IDS")]
     pub file: Vec<u64>,
-    /// Pin specific file ids, comma-separated (mods only)
-    #[arg(short = 'F', long, value_delimiter = ',', value_name = "IDS")]
-    pub file_ids: Vec<u64>,
     /// Also add the optional mods of a collection
     #[arg(short = 'o', long)]
     pub optional: bool,
@@ -323,4 +320,38 @@ pub fn run() -> Result<()> {
     crate::util::set_pager_enabled(!cli.no_pager);
     commands::set_refresh(cli.refresh);
     commands::run(cli)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    fn parsed_file_ids(args: &[&str]) -> Vec<u64> {
+        let cli = Cli::try_parse_from(args).unwrap();
+        match cli.command {
+            Command::Add(args) => args.file,
+            _ => unreachable!("expected the add command"),
+        }
+    }
+
+    #[test]
+    fn file_accepts_repeated_and_comma_separated_ids() {
+        let cases: &[&[&str]] = &[
+            &["nmc", "add", "1234", "--file", "42", "--file", "43"],
+            &["nmc", "add", "1234", "--file", "42,43"],
+            &["nmc", "add", "1234", "-f", "42", "-f", "43"],
+            &["nmc", "add", "1234", "-f", "42,43"],
+        ];
+
+        for args in cases {
+            assert_eq!(parsed_file_ids(args), [42, 43], "{args:?}");
+        }
+    }
+
+    #[test]
+    fn redundant_file_options_are_removed() {
+        assert!(Cli::try_parse_from(["nmc", "add", "1234", "--file-ids", "42,43"]).is_err());
+        assert!(Cli::try_parse_from(["nmc", "add", "1234", "-F", "42,43"]).is_err());
+    }
 }

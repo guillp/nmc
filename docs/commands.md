@@ -35,10 +35,11 @@ Initialization uses backups so a failed overwrite can restore the previous manif
 
 ```sh
 nmc add 1234 --file 42 --file 43
-nmc add 5678 --file-ids 99,100
+nmc add 5678 --file 99,100
 nmc add abc123 --optional
 ```
 
+`--file` accepts repeated IDs or a comma-separated list.
 Explicit file selections stay pinned.
 A direct mod added without a file selection remains unpinned so `nmc update` can advance its default file.
 Re-adding a direct mod adds new unique file IDs to its existing pins; it does not replace them.
@@ -54,7 +55,7 @@ For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/1234` is `12
 | Input form           | Example                                                                   | Behavior                                                                  |
 | -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Mod URL              | `nmc add https://www.nexusmods.com/baldursgate3/mods/1234`                | Reads the game and mod ID from the URL.                                   |
-| Mod URL with file ID | `nmc add 'https://www.nexusmods.com/baldursgate3/mods/1234?file_id=42'`   | Pins file 42 in addition to `--file` and `--file-ids`.                    |
+| Mod URL with file ID | `nmc add 'https://www.nexusmods.com/baldursgate3/mods/1234?file_id=42'`   | Pins file 42 in addition to other `--file` values.                        |
 | Collection URL       | `nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123` | Accepts both `/games/GAME/collections/SLUG` and `/GAME/collections/SLUG`. |
 | NXM mod link         | `nmc add 'nxm://baldursgate3/mods/1234/files/42'`                         | Reads the game, mod ID, and optional file ID from the link.               |
 | Numeric mod ID       | `nmc add 1234`                                                            | Uses the project's game.                                                  |
@@ -63,7 +64,7 @@ For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/1234` is `12
 Web URLs must use HTTPS on `nexusmods.com` or one of its subdomains.
 NXM links are supported for mods only.
 A game derived from a URL or NXM link must match the project's game.
-`--file` and `--file-ids` apply only to mods, not collections, and duplicate file IDs are de-duplicated.
+`--file` applies only to mods, not collections, and duplicate file IDs are de-duplicated.
 
 ### Inspect Project Details
 
@@ -160,7 +161,7 @@ Supported completion shells are Bash, Elvish, Fish, PowerShell, and Zsh.
 | Command                               | Short options                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `init`                                | `-g`/`--game`, `-n`/`--name`, `-t`/`--target`, `-f`/`--force`                             |
-| `add`                                 | `-f`/`--file`, `-F`/`--file-ids`, `-o`/`--optional`                                       |
+| `add`                                 | `-f`/`--file`, `-o`/`--optional`                                                          |
 | `clean`                               | `-n`/`--dry-run`                                                                          |
 | `show`                                | `-o`/`--optional`, `-f`/`--files`, `-j`/`--json`                                          |
 | `files`                               | `-a`/`--all`, `-d`/`--folders`, `-t`/`--tree`, `-x`/`--conflicts`                         |

@@ -10,8 +10,7 @@ nmc keeps interactive output readable and redirected output suitable for logs, s
 
 | Variable            | Effect                                                               |
 | ------------------- | -------------------------------------------------------------------- |
-| `NMC_API_KEY`       | API key; takes precedence over `NEXUS_API_KEY` and the stored key.   |
-| `NEXUS_API_KEY`     | Alternative API key variable.                                        |
+| `NEXUS_API_KEY`     | API key; takes precedence over the stored key.                       |
 | `NEXUSMODS_COOKIES` | Session cookie; takes precedence over the stored cookie.             |
 | `XDG_CONFIG_HOME`   | Linux base directory for the global config; defaults to `~/.config`. |
 | `XDG_CACHE_HOME`    | Linux base directory for metadata cache; defaults to `~/.cache`.     |

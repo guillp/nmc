@@ -251,7 +251,6 @@ fn dynamic_game_completion_uses_the_current_project_offline() {
         .args(["nmc", "init", "--game", ""])
         .current_dir(dir.path())
         .env("COMPLETE", "fish")
-        .env("NMC_API_KEY", "")
         .env("NEXUS_API_KEY", "")
         .env("XDG_CONFIG_HOME", dir.path().join("config"))
         .env("XDG_CACHE_HOME", dir.path().join("cache"))
