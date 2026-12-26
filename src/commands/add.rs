@@ -1,12 +1,15 @@
 //! `nmc add` — add a mod or a collection.
+//!
+//! With `--download`, required archives are fetched after the manifest is
+//! updated, regenerating a stale lock when necessary.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use crate::cli::AddArgs;
-use crate::commands::nexus_client;
+use crate::cli::{AddArgs, DownloadArgs};
+use crate::commands::{download, nexus_client};
 use crate::manifest::{CollectionRef, ModEntry};
 use crate::nexus::models::{CollectionManifest, ModFile};
 use crate::nexus::url::{self, Target};
@@ -117,8 +120,25 @@ pub fn run(args: &AddArgs, project_path: &Path) -> Result<()> {
             print_removed(&outcome.removed);
         }
     }
+    if download_if_requested(args, project_path)? {
+        return Ok(());
+    }
     println!("\nNext: run `nmc download` to fetch files or `nmc lock` to resolve the project.");
     Ok(())
+}
+
+fn download_if_requested(args: &AddArgs, project_path: &Path) -> Result<bool> {
+    if !args.download {
+        return Ok(false);
+    }
+    download::run(
+        &DownloadArgs {
+            force: false,
+            relock: true,
+        },
+        project_path,
+    )?;
+    Ok(true)
 }
 
 fn ensure_game(project: &Project, game: &str) -> Result<()> {
@@ -431,6 +451,35 @@ mod tests {
     use crate::manifest::{Manifest, ProjectInfo};
     use crate::nexus::models::CollectionModEntry;
     use std::collections::BTreeMap;
+
+    fn add_args(download: bool) -> AddArgs {
+        AddArgs {
+            target: String::new(),
+            file: Vec::new(),
+            file_ids: Vec::new(),
+            optional: false,
+            download,
+        }
+    }
+
+    #[test]
+    fn download_flag_runs_the_download_command() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            "[project]\nname = \"test\"\ngame = \"game\"\n",
+        )
+        .unwrap();
+
+        assert!(!download_if_requested(&add_args(false), dir.path()).unwrap());
+        assert!(download_if_requested(&add_args(true), dir.path()).unwrap());
+        assert!(
+            dir.path()
+                .join(Project::CACHE_DIR)
+                .join("downloads")
+                .is_dir()
+        );
+    }
 
     fn mod_entry(id: u64, name: &str, direct: bool, collections: &[&str]) -> ModEntry {
         ModEntry {

@@ -121,6 +121,7 @@ A `file_id` URL parameter or NXM `/files/ID` component pins that archive; `--fil
 
 Collections include mandatory mods by default.
 Add `--optional` to include optional mods too.
+Pass `--download` to any `nmc add` command to fetch required archives immediately after updating the manifest.
 To pin specific archives for a direct mod, repeat `--file` or pass a comma-separated list to `--file-ids`:
 
 ```sh
@@ -131,8 +132,12 @@ nmc add 5678 --file-ids 99,100
 Inspect the current load order at any time:
 
 ```sh
-nmc show
+nmc show           # downloads missing archives first
+nmc show --offline # displays without automatic downloads
 ```
+
+Human-readable `show` output downloads missing archives by default.
+`show --json` always remains read-only so its output stays valid JSON.
 
 ## Resolve and Extract
 

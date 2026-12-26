@@ -74,6 +74,13 @@ Regenerate it after intentional edits:
 nmc lock
 ```
 
+Or regenerate the lock while fetching archives:
+
+```sh
+nmc download --relock
+```
+
+`nmc add --download` also regenerates a stale lock before fetching.
 If the change was accidental, restore the previous `nmc.toml` instead.
 Formatting and comments alone do not make a lock stale.
 When a lock exists, `update --check` requires it to match the manifest.

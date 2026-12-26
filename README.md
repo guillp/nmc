@@ -111,8 +111,8 @@ nmc init --game baldursgate3 --target "~/Games/BG3/Mods"
 # add existing collections or mods from NexusMods
 nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123
 nmc add https://www.nexusmods.com/baldursgate3/mods/1234
-# show the current mod list
-nmc show
+# show the current mod list without downloading
+nmc show --offline
 # download the mod files from NexusMods
 nmc download
 # list all files as they will be extracted
@@ -123,6 +123,11 @@ nmc order 1234 after 5678
 nmc lock        # resolve + download + record checksums and conflicts
 nmc extract     # extract into the target directory, in load order
 ```
+
+Use `nmc add --download <target>` to fetch required archives immediately after adding.
+Human-readable `nmc show` downloads missing archives by default; pass `--offline` to skip this,
+while `nmc show --json` always remains read-only.
+If a lock no longer matches the manifest, `nmc download --relock` regenerates it before fetching.
 
 Commands such as `init`, `add`, `download`, and `lock` print a contextual `Next:` hint with a useful follow-up command.
 

@@ -117,6 +117,9 @@ pub struct AddArgs {
     /// Also add the optional mods of a collection
     #[arg(short = 'o', long)]
     pub optional: bool,
+    /// Download required archives after updating the manifest
+    #[arg(long)]
+    pub download: bool,
 }
 
 #[derive(Args, Debug)]
@@ -134,6 +137,7 @@ pub struct CleanArgs {
 }
 
 #[derive(Args, Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct ShowArgs {
     /// Show the optional files of each mod
     #[arg(short = 'o', long)]
@@ -144,6 +148,9 @@ pub struct ShowArgs {
     /// Output the manifest as JSON
     #[arg(short = 'j', long, conflicts_with_all = ["files", "optional"])]
     pub json: bool,
+    /// Do not automatically download missing archives (JSON is always read-only)
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Args, Debug)]
@@ -242,6 +249,9 @@ pub struct DownloadArgs {
     /// Re-download files even if they are already cached
     #[arg(short = 'f', long)]
     pub force: bool,
+    /// Regenerate a lock file that no longer matches the manifest before downloading
+    #[arg(long)]
+    pub relock: bool,
 }
 
 #[derive(Args, Debug)]

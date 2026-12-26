@@ -19,6 +19,9 @@ pub enum Error {
     )]
     LockNotFound { lock: String, start: String },
 
+    #[error("{lock} does not match {manifest}; run `nmc lock` to regenerate it")]
+    StaleLock { lock: String, manifest: String },
+
     #[error("{method} {url} failed with HTTP {status}: {message}")]
     Api {
         method: &'static str,
@@ -50,4 +53,12 @@ pub enum Error {
 
     #[error("unsupported archive format: {0}")]
     UnsupportedArchive(String),
+}
+
+impl Error {
+    /// Whether an error is the manifest/lock digest mismatch, which callers
+    /// may resolve by regenerating the lock (for example `download --relock`).
+    pub fn is_stale_lock(error: &anyhow::Error) -> bool {
+        matches!(error.downcast_ref::<Self>(), Some(Self::StaleLock { .. }))
+    }
 }

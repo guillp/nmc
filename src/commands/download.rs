@@ -3,13 +3,17 @@
 //! When a lock file exists it is the only input needed: it lists every archive
 //! to fetch, so this command works without `nmc.toml`. Without a lock the
 //! manifest is resolved against the API instead.
+//!
+//! A lock that no longer matches the manifest is rejected unless `--relock`
+//! is passed, in which case the lock is regenerated before downloading.
 
 use std::path::Path;
 
 use anyhow::{Result, bail};
 
 use crate::cli::DownloadArgs;
-use crate::commands::nexus_client;
+use crate::commands::{lock, nexus_client};
+use crate::error::Error;
 use crate::lockfile::{LockFile, cache_file_name, expected_archive_path};
 use crate::nexus::NexusClient;
 use crate::progress::{Collecting, Downloads};
@@ -18,16 +22,46 @@ use crate::resolve::{self, ResolvedFile};
 use crate::util;
 
 pub fn run(args: &DownloadArgs, project_path: &Path) -> Result<()> {
+    run_inner(args, project_path, false)
+}
+
+/// Download missing archives for another command, without standalone summaries
+/// or next-step hints. A fully cached lock returns before creating a client.
+pub fn ensure_downloaded(project_path: &Path, relock: bool) -> Result<()> {
+    run_inner(
+        &DownloadArgs {
+            force: false,
+            relock,
+        },
+        project_path,
+        true,
+    )
+}
+
+fn run_inner(args: &DownloadArgs, project_path: &Path, quiet: bool) -> Result<()> {
     // Prefer the lock file: it is all that is needed to download, so a checkout
     // that ships only `nmc.lock` works.
-    if let Some(mut locked) = LockedProject::try_load_at(project_path)? {
-        let client = nexus_client()?;
+    let locked = match LockedProject::try_load_at(project_path) {
+        Ok(locked) => locked,
+        Err(error) if args.relock && Error::is_stale_lock(&error) => {
+            util::print_warning("lock file does not match the manifest; regenerating it");
+            lock::regenerate(project_path)?;
+            Some(LockedProject::load_at(project_path)?)
+        }
+        Err(error) => return Err(error),
+    };
+    if let Some(mut locked) = locked {
         let downloads_dir = resolve::prepare_downloads_dir(&locked.root, &locked.downloads_dir())?;
+        let pending = has_pending_work(&locked.lock, &downloads_dir, args.force)?;
+        if quiet && !pending {
+            return Ok(());
+        }
+        let client = nexus_client()?;
         // Check download credentials up front (when there is anything to
         // download) rather than failing once per file. The lock lets us check
         // the cache without any network calls, so a fully-cached project needs
         // no credentials.
-        if has_pending_work(&locked.lock, &downloads_dir, args.force)? {
+        if pending {
             client.ensure_can_download()?;
         }
         let targets = collect_from_lock(&locked.lock);
@@ -39,13 +73,16 @@ pub fn run(args: &DownloadArgs, project_path: &Path) -> Result<()> {
             &locked.root,
             &downloads_dir,
             targets,
+            quiet,
         )?;
         if update_lock_from_cache(&mut locked, &downloads_dir, force)? {
             locked.lock.validate()?;
             let text = serde_json::to_string_pretty(&locked.lock)?;
             util::atomic_write(&locked.root.join(Project::LOCK), text.as_bytes())?;
         }
-        println!("\nNext: run `nmc extract` to extract the downloaded archives.");
+        if !quiet {
+            println!("\nNext: run `nmc extract` to extract the downloaded archives.");
+        }
         return Ok(());
     }
 
@@ -58,8 +95,18 @@ pub fn run(args: &DownloadArgs, project_path: &Path) -> Result<()> {
     }
     let targets = collect_from_manifest(&project, &client, &game);
     let downloads_dir = resolve::prepare_downloads_dir(&project.root, &project.downloads_dir())?;
-    execute(args, &client, &game, &project.root, &downloads_dir, targets)?;
-    println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
+    execute(
+        args,
+        &client,
+        &game,
+        &project.root,
+        &downloads_dir,
+        targets,
+        quiet,
+    )?;
+    if !quiet {
+        println!("\nNext: run `nmc lock` to record checksums and conflicts, then `nmc extract`.");
+    }
     Ok(())
 }
 
@@ -112,6 +159,7 @@ fn execute(
     project_root: &Path,
     downloads_dir: &Path,
     mut targets: Targets,
+    quiet: bool,
 ) -> Result<()> {
     sort_smallest_first(&mut targets.files);
     let skipped = &targets.skipped;
@@ -127,7 +175,9 @@ fn execute(
 
     if targets.files.is_empty() {
         if skipped.is_empty() {
-            println!("Nothing to download.");
+            if !quiet {
+                println!("Nothing to download.");
+            }
             return Ok(());
         }
         bail!(
@@ -146,6 +196,9 @@ fn execute(
         .collect::<Result<_>>()?;
     let already_present = cached.iter().filter(|cached| **cached).count();
     let files_remaining = files.len() - already_present;
+    if quiet && files_remaining == 0 && skipped.is_empty() {
+        return Ok(());
+    }
     let files_total = files_remaining as u64;
     let total_bytes: u64 = files
         .iter()
@@ -161,7 +214,7 @@ fn execute(
     );
     let progress = Downloads::new(files_total, total_bytes);
     // Per-file lines would fight with the progress bars.
-    let details = !crate::progress::enabled();
+    let details = !quiet && !crate::progress::enabled();
 
     let jobs: Vec<(&(u64, ResolvedFile), &bool)> = files.iter().zip(&cached).collect();
     let results: Vec<Result<(std::path::PathBuf, bool)>> =
@@ -196,16 +249,18 @@ fn execute(
     }
     progress.finish();
 
-    util::print_success(&format!(
-        "Downloaded {} into {}",
-        util::pluralize(downloaded, "file", "files"),
-        util::sanitize(&util::display_path(project_root, downloads_dir))
-    ));
-    if already_present > 0 {
-        println!(
-            "{} already present.",
-            util::pluralize(already_present, "file was", "files were")
-        );
+    if !quiet {
+        util::print_success(&format!(
+            "Downloaded {} into {}",
+            util::pluralize(downloaded, "file", "files"),
+            util::sanitize(&util::display_path(project_root, downloads_dir))
+        ));
+        if already_present > 0 {
+            println!(
+                "{} already present.",
+                util::pluralize(already_present, "file was", "files were")
+            );
+        }
     }
     if !skipped.is_empty() {
         bail!(
@@ -451,12 +506,16 @@ mod tests {
         };
 
         let error = execute(
-            &DownloadArgs { force: false },
+            &DownloadArgs {
+                force: false,
+                relock: false,
+            },
             &client,
             "game",
             dir.path(),
             dir.path(),
             targets,
+            false,
         )
         .unwrap_err();
         assert!(error.to_string().contains("download incomplete"));
@@ -470,5 +529,72 @@ mod tests {
         assert_eq!(targets.files[0].0, 125);
         assert_eq!(targets.files[0].1.file_name, "x.zip");
         assert!(targets.skipped.is_empty());
+    }
+
+    /// A project whose lock digest does not match its manifest. The manifest
+    /// has no mods, so regenerating the lock needs no network access.
+    fn stale_project() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            "[project]\nname = \"test\"\ngame = \"game\"\n",
+        )
+        .unwrap();
+        let lock = LockFile {
+            version: LOCK_VERSION,
+            generated_at: 0,
+            game: "game".into(),
+            manifest_digest: Some("a".repeat(64)),
+            target: None,
+            collections: Vec::new(),
+            mods: Vec::new(),
+            conflicts: Vec::new(),
+        };
+        std::fs::write(
+            dir.path().join(Project::LOCK),
+            serde_json::to_string_pretty(&lock).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn stale_lock_errors_are_distinguished_from_other_failures() {
+        let stale = anyhow::Error::from(Error::StaleLock {
+            lock: "nmc.lock".into(),
+            manifest: "nmc.toml".into(),
+        });
+        assert!(Error::is_stale_lock(&stale));
+        assert!(!Error::is_stale_lock(&anyhow::anyhow!("other failure")));
+    }
+
+    #[test]
+    fn download_refuses_a_stale_lock_without_relock() {
+        let dir = stale_project();
+        let error = run(
+            &DownloadArgs {
+                force: false,
+                relock: false,
+            },
+            dir.path(),
+        )
+        .unwrap_err();
+        assert!(Error::is_stale_lock(&error));
+    }
+
+    #[test]
+    fn download_relock_regenerates_a_stale_lock() {
+        let dir = stale_project();
+        run(
+            &DownloadArgs {
+                force: false,
+                relock: true,
+            },
+            dir.path(),
+        )
+        .unwrap();
+        // The regenerated lock matches the manifest, so lock-driven commands
+        // accept it again.
+        LockedProject::load_at(dir.path()).unwrap();
     }
 }

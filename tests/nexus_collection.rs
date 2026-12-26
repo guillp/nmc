@@ -216,6 +216,31 @@ fn locked_collection_workflow_is_offline_and_reproducible() {
 }
 
 #[test]
+fn show_auto_download_can_be_disabled_for_offline_and_json() {
+    let (project, _) = TestProject::new();
+    let lock: Value =
+        serde_json::from_str(&std::fs::read_to_string(project.root.join("nmc.lock")).unwrap())
+            .unwrap();
+    let archive = lock["mods"][0]["files"][0]["archive"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    std::fs::remove_file(project.root.join(archive)).unwrap();
+
+    let output = project.run(&["show"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot download"), "{stderr}");
+
+    let output = project.run_checked(&["show", "--offline"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Debug Tools"), "{stdout}");
+
+    let output = project.run_checked(&["show", "--json"]);
+    serde_json::from_slice::<Value>(&output.stdout).unwrap();
+}
+
+#[test]
 #[ignore = "performance benchmark; run with --ignored --nocapture"]
 fn benchmark_locked_collection_workflow() {
     println!(

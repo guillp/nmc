@@ -41,6 +41,8 @@ Explicit file selections stay pinned.
 A direct mod added without a file selection remains unpinned so `nmc update` can advance its default file.
 Re-adding a direct mod adds new unique file IDs to its existing pins; it does not replace them.
 See [Pinned and Unpinned Mods](guides/maintenance.md#pinned-and-unpinned-mods) for selection and replacement rules.
+Pass `--download` to fetch all required archives after updating the manifest.
+If the change made an existing lock stale, `add --download` regenerates that lock before fetching.
 
 ### Accepted Mod and Collection Targets
 
@@ -69,6 +71,8 @@ A game derived from a URL or NXM link must match the project's game.
 
 The default display includes the project name, game, and target; collection revisions; and each mod's position, ID,
 known version, direct flag, and collection labels.
+Human-readable `show` output downloads missing archives first; pass `--offline` to skip this automatic download.
+`show --json` always reads only the manifest and never downloads archives.
 The file modes fetch current file metadata through the NexusMods client and use the metadata cache
 unless `--refresh` is set.
 They require a current lock when one exists.
@@ -88,6 +92,7 @@ After fetching, it records available archive paths and BLAKE3 checksums back int
 completing a lock created with `lock --no-download`.
 A fully cached project with a current lock needs neither credentials nor network access.
 Without a lock, `download` resolves the manifest but does not write one.
+Pass `--relock` to regenerate a lock that no longer matches the manifest before fetching.
 `lock --no-download` records expected archive paths but warns that conflict information may be incomplete.
 
 `update --check` uses locked file IDs for mod comparisons when a lock is present,
@@ -163,6 +168,7 @@ Supported completion shells are Bash, Elvish, Fish, PowerShell, and Zsh.
 | `config set-key`, `config set-cookie` | `-n`/`--no-check`                                                                         |
 
 `remove`, `reset`, and `completions` have no command-specific short options.
+`add --download`, `show --offline`, and `download --relock` are long-only options.
 Global short options are listed below.
 
 ## Global Options
