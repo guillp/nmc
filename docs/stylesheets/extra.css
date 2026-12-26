@@ -357,13 +357,13 @@ body {
   transform: translateY(-2px);
 }
 
-.nmc-button--primary {
+.md-typeset a.nmc-button--primary {
   color: #052219;
   background: #5eead4;
   box-shadow: 0 0.75rem 2rem rgb(45 212 191 / 18%);
 }
 
-.nmc-button--primary:hover {
+.md-typeset a.nmc-button--primary:hover {
   color: #052219;
   background: #99f6e4;
 }
