@@ -17,11 +17,7 @@ use crate::util;
 use crate::{archive, conflict};
 
 pub fn run(args: &LockArgs, project_path: &Path) -> Result<()> {
-    let project = Project::load_at(project_path)?;
-    let client = nexus_client()?;
-    let resolved = resolve_all(&project, &client)?;
-    let lock = build_lock(&project, &client, &resolved, !args.no_download)?;
-    project.save_lock(&lock)?;
+    let (project, lock) = resolve_and_write(project_path, !args.no_download)?;
 
     let file_count: usize = lock.mods.iter().map(|m| m.files.len()).sum();
     util::print_success(&format!(
@@ -41,6 +37,23 @@ pub fn run(args: &LockArgs, project_path: &Path) -> Result<()> {
         println!("\nNext: run `nmc extract` to extract the downloaded archives.");
     }
     Ok(())
+}
+
+/// Resolve the manifest and write a fresh lock file, downloading missing
+/// archives so checksums and conflicts are recorded. Used by `download --relock`
+/// to replace a lock that no longer matches the manifest.
+pub fn regenerate(project_path: &Path) -> Result<()> {
+    resolve_and_write(project_path, true)?;
+    Ok(())
+}
+
+fn resolve_and_write(project_path: &Path, download: bool) -> Result<(Project, LockFile)> {
+    let project = Project::load_at(project_path)?;
+    let client = nexus_client()?;
+    let resolved = resolve_all(&project, &client)?;
+    let lock = build_lock(&project, &client, &resolved, download)?;
+    project.save_lock(&lock)?;
+    Ok((project, lock))
 }
 
 /// Resolve every mod in the manifest, showing progress. The result is reused by

@@ -49,6 +49,25 @@ fn completions_are_generated_for_supported_shells() {
 }
 
 #[test]
+fn add_and_show_expose_download_controls() {
+    let dir = tempfile::tempdir().unwrap();
+
+    for (args, flag) in [
+        (["add", "--help"], "--download"),
+        (["show", "--help"], "--offline"),
+    ] {
+        let output = run(&args, dir.path());
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains(flag), "{args:?}: {stdout}");
+    }
+}
+
+#[test]
 fn completions_reject_an_unsupported_shell() {
     let dir = tempfile::tempdir().unwrap();
 

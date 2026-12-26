@@ -1,4 +1,7 @@
 //! `nmc show` — display the current project contents.
+//!
+//! Human-readable output downloads missing archives first unless `--offline`
+//! is passed. JSON output always reads only the manifest.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -6,18 +9,23 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::cli::ShowArgs;
-use crate::commands::nexus_client;
+use crate::commands::{download, nexus_client};
 use crate::nexus::url;
 use crate::project::Project;
 use crate::util;
 
 #[allow(clippy::too_many_lines)]
 pub fn run(args: &ShowArgs, project_path: &Path) -> Result<()> {
-    let project = Project::load_at(project_path)?;
+    let mut project = Project::load_at(project_path)?;
 
     if args.json {
         let json = serde_json::to_string_pretty(&project.manifest)?;
         return util::page(&format!("{json}\n"));
+    }
+
+    if !args.offline {
+        download::ensure_downloaded(project_path, false)?;
+        project = Project::load_at(project_path)?;
     }
 
     // Locked versions are shown below; never present them as current when the

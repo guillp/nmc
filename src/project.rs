@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 use crate::error::Error;
 use crate::lockfile::LockFile;
@@ -50,11 +50,11 @@ fn read_manifest(root: &Path) -> Result<Manifest> {
 
 fn ensure_lock_digest(root: &Path, lock: &LockFile, digest: &str) -> Result<()> {
     if lock.manifest_digest.as_deref() != Some(digest) {
-        bail!(
-            "{} does not match {}; run `nmc lock` to regenerate it",
-            root.join(Project::LOCK).display(),
-            root.join(Project::MANIFEST).display()
-        );
+        return Err(Error::StaleLock {
+            lock: root.join(Project::LOCK).display().to_string(),
+            manifest: root.join(Project::MANIFEST).display().to_string(),
+        }
+        .into());
     }
     Ok(())
 }
