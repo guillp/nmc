@@ -34,14 +34,14 @@ hide:
     </div>
     <pre><code><span class="nmc-term__prompt">$</span>nmc init --game baldursgate3
 <span class="nmc-term__success">✓</span>Initialized nmc project `my-modpack` for game `baldursgate3`
-<span class="nmc-term__prompt">$</span>nmc add https://www.nexusmods.com/baldursgate3/mods/1234
-<span class="nmc-term__success">✓</span>Added mod 1234 (Example Mod)
-<span class="nmc-term__prompt">$</span>nmc add 5678
-<span class="nmc-term__success">✓</span>Added mod 5678 (Another Mod)
+<span class="nmc-term__prompt">$</span>nmc add https://www.nexusmods.com/games/baldursgate3/collections/anung9
+<span class="nmc-term__success">✓</span>Added collection `anung9`
+<span class="nmc-term__prompt">$</span>nmc add https://www.nexusmods.com/baldursgate3/mods/17089
+<span class="nmc-term__success">✓</span>Added mod 17089 (Example Mod)
 <span class="nmc-term__prompt">$</span>nmc lock
-<span class="nmc-term__success">✓</span>Wrote nmc.lock (2 mods, 3 files, 1 conflict)
+<span class="nmc-term__success">✓</span>Wrote nmc.lock
 <span class="nmc-term__prompt">$</span>nmc extract
-<span class="nmc-term__success">✓</span>Created mods and extracted 3 archives from 2 mods</code></pre>
+<span class="nmc-term__success">✓</span>Created mods and extracted archives</code></pre>
     <div class="nmc-terminal__status">
       <span>●</span> Lockfile current · ready to play
     </div>
@@ -92,7 +92,7 @@ hide:
     <span class="nmc-eyebrow">One calm workflow</span>
     <h2>Declare. Resolve. Extract.</h2>
     <p>
-      Four commands take you from an empty folder to a verified extraction.
+      Five commands take you from an empty folder to a verified extraction.
       The generated lockfile lets you reproduce it on another machine.
     </p>
   </div>
@@ -119,18 +119,12 @@ hide:
     </li>
   </ol>
   <div class="nmc-code-card">
-    <div class="nmc-code-card__label">nmc.toml</div>
-    <pre><code class="language-toml">[project]
-name = "my-modpack"
-game = "baldursgate3"
-
-[[mods]]
-id = 1234
-direct = true
-
-[[mods]]
-id = 5678
-direct = true</code></pre>
+    <div class="nmc-code-card__label">nmc CLI</div>
+    <pre><code class="language-sh">nmc init --game baldursgate3
+nmc add https://www.nexusmods.com/games/baldursgate3/collections/anung9
+nmc add https://www.nexusmods.com/baldursgate3/mods/17089
+nmc lock
+nmc extract</code></pre>
   </div>
 </section>
 
