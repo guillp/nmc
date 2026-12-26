@@ -310,7 +310,7 @@ Mods are extracted in load order, so when two mods ship the same path the later 
 - A mod can resolve to several archives: every pinned file id
   (collections pin the exact files they were built against),
   or the primary file when none is pinned (falling back to the newest `MAIN` file).
-  Direct mods added without `--file`/`--file-ids` remain unpinned so `nmc update` can advance to a newer default;
+  Direct mods added without `--file` remain unpinned so `nmc update` can advance to a newer default;
   explicit file selections stay pinned.
 - Lockfiles require a BLAKE3 checksum for every extracted archive.
   A lock created with `lock --no-download` may therefore require `nmc download` before extraction;
