@@ -20,12 +20,14 @@ Run `nmc <command> --help` for the complete, version-specific option list.
 ### Initialize a Project
 
 ```sh
-nmc init [DIR] --game GAME --name NAME --target PATH
+nmc init [DIR] [--game GAME] [--name NAME] [--target PATH]
 ```
 
 `DIR` defaults to the project path.
 If `--game` is omitted, nmc prompts for a game domain.
-`--name` defaults to the directory name, falling back to `modpack`, and `--target` defaults to `mods`.
+`--name` defaults to the directory name, falling back to `modpack`.
+By default, extraction writes to `mods/` inside the project for manual copying.
+Set `--target` to a game-specific mod folder only when you want nmc to extract directly into it.
 `--force` replaces an existing manifest, invalidates its stale lock, and keeps downloaded archives.
 Initialization uses backups so a failed overwrite can restore the previous manifest and lock.
 
@@ -46,14 +48,17 @@ If the change made an existing lock stale, `add --download` regenerates that loc
 
 ### Accepted Mod and Collection Targets
 
+Numeric mod IDs are the IDs shown in NexusMods mod URLs.
+For example, the ID in `https://www.nexusmods.com/baldursgate3/mods/1234` is `1234`.
+
 | Input form           | Example                                                                   | Behavior                                                                  |
 | -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Numeric mod ID       | `nmc add 1234`                                                            | Uses the project's game.                                                  |
 | Mod URL              | `nmc add https://www.nexusmods.com/baldursgate3/mods/1234`                | Reads the game and mod ID from the URL.                                   |
 | Mod URL with file ID | `nmc add 'https://www.nexusmods.com/baldursgate3/mods/1234?file_id=42'`   | Pins file 42 in addition to `--file` and `--file-ids`.                    |
-| Collection slug      | `nmc add abc123`                                                          | Uses the project's game.                                                  |
 | Collection URL       | `nmc add https://www.nexusmods.com/games/baldursgate3/collections/abc123` | Accepts both `/games/GAME/collections/SLUG` and `/GAME/collections/SLUG`. |
 | NXM mod link         | `nmc add 'nxm://baldursgate3/mods/1234/files/42'`                         | Reads the game, mod ID, and optional file ID from the link.               |
+| Numeric mod ID       | `nmc add 1234`                                                            | Uses the project's game.                                                  |
+| Collection slug      | `nmc add abc123`                                                          | Uses the project's game.                                                  |
 
 Web URLs must use HTTPS on `nexusmods.com` or one of its subdomains.
 NXM links are supported for mods only.

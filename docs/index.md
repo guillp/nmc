@@ -9,9 +9,9 @@ hide:
 <section class="nmc-hero">
   <div>
     <span class="nmc-eyebrow">Reproducible NexusMods modpacks</span>
-    <h1>Your modlist,<br><span>finally in order.</span></h1>
+    <h1>Your NexusMods mod manager,<br><span>your mods, your choices.</span></h1>
     <p class="nmc-hero__lead">
-      Declare your mods, lock every file, and extract a reproducible load order—
+      Declare your mods, lock every file, and get reproducible extracts—
       without manual downloads or archive wrangling.
     </p>
     <div class="nmc-actions">
@@ -21,9 +21,9 @@ hide:
       <a class="nmc-button nmc-button--ghost" href="commands/">Explore commands</a>
     </div>
     <div class="nmc-meta" aria-label="Product highlights">
-      <span>Pure-Rust archives</span>
-      <span>Checksum verified</span>
-      <span>Lock-only checkouts</span>
+      <span>Pure-Rust implementation, works on Windows, Linux and macOS</span>
+      <span>Checksum verified downloads</span>
+      <span>Distributable lock files</span>
     </div>
   </div>
   <div class="nmc-terminal" aria-label="Example nmc terminal session">
@@ -34,7 +34,7 @@ hide:
     </div>
     <pre><code><span class="nmc-term__prompt">$</span>nmc init --game baldursgate3
 <span class="nmc-term__success">✓</span>Initialized nmc project `my-modpack` for game `baldursgate3`
-<span class="nmc-term__prompt">$</span>nmc add 1234
+<span class="nmc-term__prompt">$</span>nmc add https://www.nexusmods.com/baldursgate3/mods/1234
 <span class="nmc-term__success">✓</span>Added mod 1234 (Example Mod)
 <span class="nmc-term__prompt">$</span>nmc add 5678
 <span class="nmc-term__success">✓</span>Added mod 5678 (Another Mod)
@@ -52,7 +52,7 @@ hide:
   <section class="nmc-section">
     <div class="nmc-section__heading">
       <span class="nmc-eyebrow">Why nmc</span>
-      <h2>From archive chaos to a clean load order</h2>
+      <h2>From archive chaos to reproducible extracts</h2>
       <p>
         nmc brings package-manager discipline to NexusMods while keeping your
         modpack readable, repairable, and easy to share.
@@ -79,8 +79,8 @@ hide:
         <span class="nmc-card__icon" aria-hidden="true">↻</span>
         <h3>Extract confidently</h3>
         <p>
-          Stage every archive, preserve existing files by default, and let
-          the last mod in load order win each conflict.
+          Stage every archive, preserve existing files by default, and reproduce
+          the same verified extraction on every machine.
         </p>
       </article>
     </div>
@@ -90,10 +90,10 @@ hide:
 <section class="nmc-section">
   <div class="nmc-section__heading">
     <span class="nmc-eyebrow">One calm workflow</span>
-    <h2>Declare. Resolve. Play.</h2>
+    <h2>Declare. Resolve. Extract.</h2>
     <p>
-      Four commands take you from an empty folder to a verified modpack.
-      The generated lockfile makes the result reproducible on another machine.
+      Four commands take you from an empty folder to a verified extraction.
+      The generated lockfile lets you reproduce it on another machine.
     </p>
   </div>
   <ol class="nmc-steps">
@@ -115,7 +115,7 @@ hide:
     <li>
       <span class="nmc-steps__number">04 / EXTRACT</span>
       <h3>Build the target</h3>
-      <p>Extract in load order with verified inputs.</p>
+      <p>Reproduce your target with verified inputs.</p>
     </li>
   </ol>
   <div class="nmc-code-card">
@@ -123,7 +123,6 @@ hide:
     <pre><code class="language-toml">[project]
 name = "my-modpack"
 game = "baldursgate3"
-target = "~/Games/BG3/Mods"
 
 [[mods]]
 id = 1234
@@ -138,8 +137,8 @@ direct = true</code></pre>
 <section class="nmc-cta">
   <div>
     <span class="nmc-eyebrow">Your next modpack starts here</span>
-    <h2>Ready for a cleaner load order?</h2>
-    <p>Install nmc and build your first reproducible project in minutes.</p>
+    <h2>Ready for reproducible extracts?</h2>
+    <p>Install nmc and reproduce your modpack in minutes.</p>
   </div>
   <div class="nmc-actions">
     <a class="nmc-button nmc-button--primary" href="getting-started/">Get started</a>

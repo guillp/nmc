@@ -113,6 +113,10 @@ nmc lock
 nmc extract
 ```
 
+By default, nmc extracts into `mods/` inside the project
+so you can copy the files to your game-specific mod folder yourself.
+Set `--target` during `init` or `extract` to extract directly into that game-specific folder.
+
 Extraction preflights every archive and checksum before touching the target.
 It then works in a sibling staging directory:
 
