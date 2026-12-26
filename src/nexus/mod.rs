@@ -14,6 +14,7 @@ pub mod models;
 pub mod url;
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -28,7 +29,7 @@ use reqwest::StatusCode;
 use reqwest::blocking::Client as HttpClient;
 use serde::de::DeserializeOwned;
 
-use crate::error::Error;
+use crate::{config::API_KEY_ENV, error::Error};
 use models::{
     CollectionManifest, CollectionModEntry, DownloadLink, GameInfo, ModFile, ModFilesResponse,
     ModInfo, UserInfo,
@@ -559,8 +560,9 @@ impl NexusClient {
     fn api_error(&self, method: &'static str, url: &str, status: StatusCode, body: &str) -> Error {
         let mut message = extract_message(body, status);
         if status == StatusCode::UNAUTHORIZED && self.api_key.is_none() {
-            message.push_str(
-                " — no API key is configured; run `nmc config set-key <KEY>` or set NMC_API_KEY",
+            let _ = write!(
+                message,
+                " — no API key is configured; run `nmc config set-key <KEY>` or set {API_KEY_ENV}"
             );
         }
         Error::Api {

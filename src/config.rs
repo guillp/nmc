@@ -9,8 +9,8 @@ use crate::util;
 
 /// Environment variable holding the `NexusMods` session cookie(s).
 pub const COOKIES_ENV: &str = "NEXUSMODS_COOKIES";
-/// Environment variables holding the `NexusMods` API key.
-pub const API_KEY_ENVS: [&str; 2] = ["NMC_API_KEY", "NEXUS_API_KEY"];
+/// Environment variable holding the `NexusMods` API key.
+pub const API_KEY_ENV: &str = "NEXUS_API_KEY";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -60,7 +60,7 @@ impl Config {
 
     /// Resolve the effective API key.
     pub fn api_key(&self) -> Option<String> {
-        resolve(&API_KEY_ENVS, self.api_key.as_deref())
+        resolve(&[API_KEY_ENV], self.api_key.as_deref())
     }
 
     /// Resolve the effective session cookie.

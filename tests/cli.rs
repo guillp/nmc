@@ -251,7 +251,6 @@ fn dynamic_game_completion_uses_the_current_project_offline() {
         .args(["nmc", "init", "--game", ""])
         .current_dir(dir.path())
         .env("COMPLETE", "fish")
-        .env("NMC_API_KEY", "")
         .env("NEXUS_API_KEY", "")
         .env("XDG_CONFIG_HOME", dir.path().join("config"))
         .env("XDG_CACHE_HOME", dir.path().join("cache"))
@@ -264,6 +263,50 @@ fn dynamic_game_completion_uses_the_current_project_offline() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("baldursgate3\tCurrent project"), "{stdout}");
+}
+
+#[test]
+fn nmc_api_key_is_ignored_and_nexus_api_key_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let show = |variable: &str| {
+        nmc()
+            .args(["config", "show"])
+            .current_dir(dir.path())
+            .env("HOME", dir.path())
+            .env("USERPROFILE", dir.path())
+            .env("APPDATA", dir.path().join("AppData/Roaming"))
+            .env("LOCALAPPDATA", dir.path().join("AppData/Local"))
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .env("XDG_CACHE_HOME", dir.path().join("cache"))
+            .env_remove("NEXUSMODS_COOKIES")
+            .env_remove("NMC_API_KEY")
+            .env_remove("NEXUS_API_KEY")
+            .env(variable, "test-key-12345")
+            .output()
+            .expect("failed to show config")
+    };
+
+    let output = show("NMC_API_KEY");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("API key: not set (set NEXUS_API_KEY"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("test…2345"), "{stdout}");
+
+    let output = show("NEXUS_API_KEY");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("API key: test…2345"), "{stdout}");
 }
 
 #[test]

@@ -38,11 +38,10 @@ Cookie summaries also include the byte length.
 
 Environment variables take precedence over stored values:
 
-| Variable            | Purpose                                            |
-| ------------------- | -------------------------------------------------- |
-| `NMC_API_KEY`       | NexusMods API key; checked before `NEXUS_API_KEY`. |
-| `NEXUS_API_KEY`     | Alternative API key variable.                      |
-| `NEXUSMODS_COOKIES` | Full NexusMods session cookie string.              |
+| Variable            | Purpose                               |
+| ------------------- | ------------------------------------- |
+| `NEXUS_API_KEY`     | NexusMods API key.                    |
+| `NEXUSMODS_COOKIES` | Full NexusMods session cookie string. |
 
 The global file has two optional fields:
 
