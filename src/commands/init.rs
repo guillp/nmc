@@ -88,13 +88,19 @@ pub fn run(args: InitArgs, project_path: &Path) -> Result<()> {
     std::fs::create_dir_all(&root)
         .with_context(|| format!("failed to create {}", root.display()))?;
     let manifest_path = root.join(Project::MANIFEST);
-    if manifest_path.exists() && !args.force {
+    let lock_path = root.join(Project::LOCK);
+    if std::fs::symlink_metadata(&manifest_path).is_ok() && !args.force {
         bail!(
             "{} already exists (use --force to overwrite)",
             manifest_path.display()
         );
     }
-    let lock_path = root.join(Project::LOCK);
+    if std::fs::symlink_metadata(&lock_path).is_ok() && !args.force {
+        bail!(
+            "{} already exists (use --force to overwrite)",
+            lock_path.display()
+        );
+    }
 
     let name = args.name.unwrap_or_else(|| {
         root.file_name().map_or_else(
@@ -241,6 +247,28 @@ mod tests {
 
         assert!(!dir.path().join(Project::LOCK).exists());
         assert!(dir.path().join(Project::MANIFEST).is_file());
+    }
+
+    #[test]
+    fn refuses_to_replace_a_lock_without_force() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join(Project::LOCK);
+        std::fs::write(&lock, b"old lock").unwrap();
+
+        let result = run(
+            InitArgs {
+                path: Some(dir.path().to_path_buf()),
+                game: Some("g".into()),
+                name: Some("t".into()),
+                target: None,
+                force: false,
+            },
+            dir.path(),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(lock).unwrap(), b"old lock");
+        assert!(!dir.path().join(Project::MANIFEST).exists());
     }
 
     #[test]

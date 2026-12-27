@@ -97,7 +97,7 @@ Only `~`, `~/`, and `~\` expand to your home directory; other forms such as `~us
 | `file_ids`         | File IDs pinned directly by you.                   |
 | `collection_files` | File IDs pinned by each collection, keyed by slug. |
 
-`id` is required.
+`id` is required and must be unique across all `[[mods]]` entries; duplicate IDs are rejected while loading the project.
 Other mod fields are optional and default to no cached metadata, `false`, or empty collections and pins.
 The order of `[[mods]]` entries is the load order.
 Direct pins are combined with collection pins and de-duplicated when archives are resolved.

@@ -696,6 +696,68 @@ direct = true
 }
 
 #[test]
+fn configuring_one_of_multiple_files_ignores_other_file_identities() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("nmc.toml"),
+        r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 1
+name = "Example"
+direct = true
+file_ids = [42, 43]
+"#,
+    )
+    .unwrap();
+    let downloads = dir.path().join(".nmc/downloads/1");
+    std::fs::create_dir_all(&downloads).unwrap();
+    for file_id in [42, 43] {
+        let name = format!("{file_id}-mod.zip");
+        {
+            use std::io::Write;
+            let file = std::fs::File::create(downloads.join(&name)).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("Wrapper/Data/foo.esp", options).unwrap();
+            writer.write_all(b"x").unwrap();
+            writer.finish().unwrap();
+        }
+        std::fs::write(
+            downloads.join(format!("{name}.nmc.json")),
+            format!(r#"{{"file_id":{file_id},"cache_name":"{name}"}}"#),
+        )
+        .unwrap();
+    }
+
+    let output = run(
+        &[
+            "files",
+            "config",
+            "1",
+            "--file",
+            "42",
+            "--strip-levels",
+            "1",
+            "--no-pager",
+        ],
+        dir.path(),
+    );
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.path().join("nmc.toml")).unwrap();
+    assert!(manifest.contains("[files.42]"), "{manifest}");
+    assert!(!manifest.contains("[files.43]"), "{manifest}");
+}
+
+#[test]
 fn clearing_file_options_does_not_require_the_archive() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

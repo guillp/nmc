@@ -45,6 +45,9 @@ fn read_manifest(root: &Path) -> Result<Manifest> {
         toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))?;
     util::validate_game_domain(&manifest.project.game)
         .with_context(|| format!("invalid game domain in {}", path.display()))?;
+    manifest
+        .validate()
+        .with_context(|| format!("invalid manifest {}", path.display()))?;
     Ok(manifest)
 }
 
@@ -331,6 +334,21 @@ mod tests {
         )
         .unwrap();
         assert!(Project::load_at(dir.path()).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_mod_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(Project::MANIFEST),
+            "[project]\nname = \"t\"\ngame = \"game\"\n\n[[mods]]\nid = 1\n\n[[mods]]\nid = 1\n",
+        )
+        .unwrap();
+
+        let Err(error) = Project::load_at(dir.path()) else {
+            panic!("duplicate mod ids were accepted");
+        };
+        assert!(format!("{error:#}").contains("duplicate mod id 1"));
     }
 
     #[test]

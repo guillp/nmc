@@ -324,7 +324,6 @@ fn configure(
         util::print_success(&format!("Cleared extraction options for file {target}"));
         return Ok(());
     }
-    validate_file_identities(project, mod_id, args.file, archives)?;
     let mut persist_file_identity = false;
     let index = match archives.iter().position(|(file_id, _)| *file_id == target) {
         Some(index) => index,
@@ -336,6 +335,7 @@ fn configure(
         }
         None => bail!("no downloaded archive for file {target}; run `nmc download` first"),
     };
+    validate_file_identities(project, mod_id, args.file, archives, index)?;
     let path = &archives[index].1;
 
     // The options as they will be after this command: `strip_levels` and
@@ -416,6 +416,7 @@ fn validate_file_identities(
     mod_id: u64,
     requested: Option<u64>,
     archives: &[(u64, PathBuf)],
+    selected: usize,
 ) -> Result<()> {
     let manifest_pin = {
         let ids = project
@@ -425,7 +426,7 @@ fn validate_file_identities(
             .unwrap_or_default();
         (ids.len() == 1).then(|| ids[0])
     };
-    for (archive_id, path) in archives {
+    for (index, (archive_id, path)) in archives.iter().enumerate() {
         let Some(actual) = cache_metadata::file_id(path) else {
             continue;
         };
@@ -435,7 +436,10 @@ fn validate_file_identities(
                 path.display()
             );
         }
-        for expected in [requested, manifest_pin].into_iter().flatten() {
+        for expected in [requested.filter(|_| index == selected), manifest_pin]
+            .into_iter()
+            .flatten()
+        {
             if actual != expected {
                 bail!(
                     "archive {} has file ID {actual}, conflicting with pinned ID {expected}",
@@ -704,8 +708,38 @@ file_ids = [42]
 
         let archives = archives_for(&project, 125);
         assert_eq!(archives[0].0, 7);
-        assert!(validate_file_identities(&project, 125, None, &archives).is_err());
-        assert!(validate_file_identities(&project, 125, Some(7), &archives).is_err());
+        assert!(validate_file_identities(&project, 125, None, &archives, 0).is_err());
+        assert!(validate_file_identities(&project, 125, Some(7), &archives, 0).is_err());
+    }
+
+    #[test]
+    fn requested_file_identity_only_applies_to_the_selected_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = empty_project(dir.path().to_path_buf());
+        project.manifest = toml::from_str(
+            r#"
+[project]
+name = "test"
+game = "game"
+
+[[mods]]
+id = 125
+direct = true
+file_ids = [42, 43]
+"#,
+        )
+        .unwrap();
+        let first = dir.path().join("42-mod.zip");
+        let second = dir.path().join("43-mod.zip");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        cache_metadata::write(&first, 42).unwrap();
+        cache_metadata::write(&second, 43).unwrap();
+        let archives = vec![(42, first), (43, second)];
+
+        assert!(validate_file_identities(&project, 125, Some(42), &archives, 0).is_ok());
+        assert!(validate_file_identities(&project, 125, Some(43), &archives, 1).is_ok());
+        assert!(validate_file_identities(&project, 125, Some(42), &archives, 1).is_err());
     }
 
     #[test]
