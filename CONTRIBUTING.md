@@ -85,6 +85,7 @@ git push origin refs/tags/v0.2.0
 ```
 
 The workflow builds binaries for all targets, runs the benchmark, publishes a GitHub release with checksums,
-and publishes the crate to crates.io. Manual workflow runs require an existing tag and check out that tag before packaging.
+and publishes the crate to crates.io.
+Manual workflow runs require an existing tag and check out that tag before packaging.
 Tags containing `-` (e.g. `v0.2.0-rc.1`) produce prereleases and skip crates.io.
 Release archives are smoke-tested before publication, and accumulated performance history is attached to each release.
