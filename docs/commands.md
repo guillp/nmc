@@ -29,6 +29,8 @@ If `--game` is omitted, nmc prompts for a game domain.
 By default, extraction writes to `mods/` inside the project for manual copying.
 Set `--target` to a game-specific mod folder only when you want nmc to extract directly into it.
 `--force` replaces an existing manifest, invalidates its stale lock, and keeps downloaded archives.
+Without `--force`, initialization refuses to replace either an existing manifest or lockfile,
+including in lock-only checkouts.
 Initialization uses backups so a failed overwrite can restore the previous manifest and lock.
 
 ### Add with Precise File Selections

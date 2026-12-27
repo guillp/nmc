@@ -198,6 +198,7 @@ When a manual placement disagrees with a collection's order, `nmc order` and the
 and `nmc order <id> --clear` gives the mod back to collection-managed ordering.
 
 Pass `-v, --verbose` to print the HTTP requests nmc makes and other diagnostics to stderr.
+Download URL query strings and fragments are redacted from diagnostics.
 Downloads show a two-level progress view (overall + current file); pass `--no-progress` to turn it off.
 
 `nmc add` distinguishes new and updated entries and summarizes collection changes.
@@ -235,6 +236,7 @@ pass `--no-pager` to disable that.
   and each collection records its own mod order under `mod_order` so `nmc order` can warn
   when a manual placement disagrees with it.
   Mods you removed that a collection would otherwise re-add are listed under `excluded_mods` in the `[project]` table.
+  Mod IDs must be unique across entries.
 - **`nmc.lock`** — the resolved, reproducible state: exact mod versions,
   the archive files for each mod with their BLAKE3 checksums,
   and every file conflict with the mods involved and the winner.

@@ -142,6 +142,16 @@ impl ModEntry {
 }
 
 impl Manifest {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let mut mod_ids = std::collections::HashSet::new();
+        for entry in &self.mods {
+            if !mod_ids.insert(entry.id) {
+                anyhow::bail!("duplicate mod id {} in manifest", entry.id);
+            }
+        }
+        Ok(())
+    }
+
     /// Hash the parsed manifest so formatting and comments do not affect freshness.
     pub fn digest(&self) -> anyhow::Result<String> {
         let serialized = toml::to_string(self)?;
