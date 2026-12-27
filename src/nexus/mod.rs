@@ -55,10 +55,10 @@ const WEB_COOKIE_HOST: &str = "www.nexusmods.com";
 
 fn validate_web_download_url(url: &Url) -> Result<()> {
     if url.scheme() != "https" {
-        bail!("web downloads require HTTPS: {url}");
+        bail!("web downloads require HTTPS");
     }
     if !url.username().is_empty() || url.password().is_some() {
-        bail!("web download URLs cannot contain user information: {url}");
+        bail!("web download URLs cannot contain user information");
     }
     let host = url.host_str().context("web download URL has no host")?;
     if host != "nexusmods.com"
@@ -69,7 +69,7 @@ fn validate_web_download_url(url: &Url) -> Result<()> {
         bail!("web download host is not approved: {host}");
     }
     if url.port_or_known_default() != Some(443) {
-        bail!("web downloads require the default HTTPS port: {url}");
+        bail!("web downloads require the default HTTPS port");
     }
     Ok(())
 }
@@ -83,17 +83,24 @@ fn is_web_cookie_origin(url: &Url) -> bool {
 }
 
 fn parse_download_url(url: &str, via_web: bool) -> Result<Url> {
-    let parsed = Url::parse(url).with_context(|| format!("invalid download URL: {url}"))?;
+    let parsed = Url::parse(url).context("invalid download URL")?;
     if parsed.scheme() != "https" {
-        bail!("downloads require HTTPS: {url}");
+        bail!("downloads require HTTPS");
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        bail!("download URLs cannot contain user information: {url}");
+        bail!("download URLs cannot contain user information");
     }
     if via_web {
         validate_web_download_url(&parsed)?;
     }
     Ok(parsed)
+}
+
+fn redacted_download_url(url: &Url) -> String {
+    let mut redacted = url.clone();
+    redacted.set_query(None);
+    redacted.set_fragment(None);
+    redacted.to_string()
 }
 
 fn validate_api_redirect(next: &Url, previous: &Url) -> Result<()> {
@@ -821,8 +828,9 @@ impl NexusClient {
         via_web: bool,
         progress: Option<&crate::progress::Downloads>,
     ) -> Result<()> {
-        crate::vlog!("GET {url} -> {}", dest.display());
         let parsed = parse_download_url(url, via_web)?;
+        let display_url = redacted_download_url(&parsed);
+        crate::vlog!("GET {display_url} -> {}", dest.display());
         let send_cookies = via_web && is_web_cookie_origin(&parsed);
         let client = if via_web {
             &self.web_http
@@ -842,7 +850,8 @@ impl NexusClient {
         }
         let mut response = request
             .send()
-            .with_context(|| format!("download request to {url} failed"))?;
+            .map_err(reqwest::Error::without_url)
+            .with_context(|| format!("download request to {display_url} failed"))?;
         if !response.status().is_success() {
             bail!("download failed with status {}", response.status());
         }
@@ -878,7 +887,9 @@ impl NexusClient {
             && written != expected
         {
             let _ = parent.remove_file(&tmp_name);
-            bail!("download of {url} was truncated: expected {expected} bytes, got {written}");
+            bail!(
+                "download of {display_url} was truncated: expected {expected} bytes, got {written}"
+            );
         }
         if let Some(file_progress) = file_progress {
             file_progress.finish();
@@ -1047,6 +1058,27 @@ mod tests {
         assert!(parse_download_url("https://user@www.nexusmods.com/download", true).is_err());
         assert!(parse_download_url("https://cdn.example.com/file", false).is_ok());
         assert!(parse_download_url("http://cdn.example.com/file", false).is_err());
+    }
+
+    #[test]
+    fn download_url_diagnostics_redact_credentials() {
+        let url = Url::parse(
+            "https://supporter-files.nexus-cdn.com/file.zip?key=sensitive&expires=123#private",
+        )
+        .unwrap();
+        assert_eq!(
+            redacted_download_url(&url),
+            "https://supporter-files.nexus-cdn.com/file.zip"
+        );
+
+        for result in [
+            parse_download_url("https://user:sensitive@www.nexusmods.com/download", true),
+            parse_download_url("http://www.nexusmods.com/download?key=sensitive", true),
+            parse_download_url("https://www.nexusmods.com:444/download?key=sensitive", true),
+        ] {
+            let message = format!("{:#}", result.unwrap_err());
+            assert!(!message.contains("sensitive"), "{message}");
+        }
     }
 
     #[test]
